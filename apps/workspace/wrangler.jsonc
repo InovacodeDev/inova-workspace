@@ -20,16 +20,12 @@
       "database_name": "inovamail-db",
       "database_id": "8e2a33e9-c27c-4f83-90ca-efa0e0037353",
       "migrations_dir": "drizzle/migrations",
-    }
+    },
   ],
   "r2_buckets": [
     {
       "binding": "BUCKET",
       "bucket_name": "inovamail-storage",
-    },
-    {
-      "bucket_name": "inovamail-storage",
-      "binding": "inovamail_storage",
     },
   ],
   "triggers": {
