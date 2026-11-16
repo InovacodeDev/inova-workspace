@@ -1,0 +1,320 @@
+import type { AnySQLiteColumn } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  email: text('email').notNull().unique(),
+  name: text('name').notNull(),
+  recoveryEmail: text('recovery_email'),
+  role: text('role', { enum: ['admin', 'member'] })
+    .notNull()
+    .default('member'),
+  status: text('status', { enum: ['active', 'disabled'] })
+    .notNull()
+    .default('active'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const userSettings = sqliteTable('user_settings', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  theme: text('theme', { enum: ['light', 'dark', 'system'] })
+    .notNull()
+    .default('system'),
+  density: text('density', { enum: ['comfortable', 'compact'] })
+    .notNull()
+    .default('comfortable'),
+  groupConversations: integer('group_conversations', { mode: 'boolean' }).notNull().default(true),
+  showPreview: integer('show_preview', { mode: 'boolean' }).notNull().default(true),
+  markReadOnOpen: integer('mark_read_on_open', { mode: 'boolean' }).notNull().default(false),
+  loadExternalImages: integer('load_external_images', { mode: 'boolean' }).notNull().default(false),
+  language: text('language').notNull().default('Português (Brasil)'),
+  timeZone: text('time_zone').notNull().default('America/Sao_Paulo'),
+  dateFormat: text('date_format', { enum: ['DD/MM/AAAA', 'MM/DD/AAAA', 'AAAA-MM-DD'] })
+    .notNull()
+    .default('DD/MM/AAAA'),
+  firstDayOfWeek: text('first_day_of_week', { enum: ['monday', 'sunday'] })
+    .notNull()
+    .default('monday'),
+  signature: text('signature').notNull().default(''),
+  notifyDesktop: integer('notify_desktop', { mode: 'boolean' }).notNull().default(true),
+  notifySound: integer('notify_sound', { mode: 'boolean' }).notNull().default(false),
+  defaultEventMinutes: integer('default_event_minutes').notNull().default(30),
+  defaultReminderMinutes: integer('default_reminder_minutes').notNull().default(10),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const mailboxes = sqliteTable('mailboxes', {
+  id: text('id').primaryKey(),
+  address: text('address').notNull().unique(),
+  displayName: text('display_name').notNull(),
+  type: text('type', { enum: ['personal', 'shared'] })
+    .notNull()
+    .default('personal'),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const mailboxMembers = sqliteTable(
+  'mailbox_members',
+  {
+    id: text('id').primaryKey(),
+    mailboxId: text('mailbox_id')
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    permission: text('permission', { enum: ['owner', 'editor', 'viewer'] })
+      .notNull()
+      .default('owner'),
+  },
+  (table) => [
+    uniqueIndex('mailbox_members_unique_idx').on(table.mailboxId, table.userId),
+    index('mailbox_members_user_idx').on(table.userId),
+  ],
+);
+
+export const threads = sqliteTable(
+  'threads',
+  {
+    id: text('id').primaryKey(),
+    mailboxId: text('mailbox_id')
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: 'cascade' }),
+    subject: text('subject').notNull(),
+    lastMessageAt: integer('last_message_at', { mode: 'timestamp_ms' }).notNull(),
+    messageCount: integer('message_count').notNull().default(1),
+  },
+  (table) => [index('threads_mailbox_last_idx').on(table.mailboxId, table.lastMessageAt)],
+);
+
+export const messages = sqliteTable(
+  'messages',
+  {
+    id: text('id').primaryKey(),
+    threadId: text('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    mailboxId: text('mailbox_id')
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: 'cascade' }),
+    internetMessageId: text('internet_message_id'),
+    inReplyTo: text('in_reply_to'),
+    fromName: text('from_name').notNull().default(''),
+    fromAddr: text('from_addr').notNull(),
+    toJson: text('to_json').notNull(),
+    ccJson: text('cc_json').notNull().default('[]'),
+    subject: text('subject').notNull(),
+    snippet: text('snippet').notNull().default(''),
+    bodyText: text('body_text').notNull().default(''),
+    bodyHtml: text('body_html').notNull().default(''),
+    rawR2Key: text('raw_r2_key').notNull(),
+    folder: text('folder', {
+      enum: ['inbox', 'snoozed', 'sent', 'drafts', 'archive', 'spam', 'trash'],
+    })
+      .notNull()
+      .default('inbox'),
+    category: text('category', { enum: ['primary', 'updates', 'promotions'] })
+      .notNull()
+      .default('primary'),
+    isRead: integer('is_read', { mode: 'boolean' }).notNull().default(false),
+    isStarred: integer('is_starred', { mode: 'boolean' }).notNull().default(false),
+    snoozedUntil: integer('snoozed_until', { mode: 'timestamp_ms' }),
+    inviteEventId: text('invite_event_id'),
+    receivedAt: integer('received_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index('messages_mailbox_folder_idx').on(table.mailboxId, table.folder, table.receivedAt),
+    index('messages_internet_id_idx').on(table.internetMessageId),
+  ],
+);
+
+export const attachments = sqliteTable(
+  'attachments',
+  {
+    id: text('id').primaryKey(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    r2Key: text('r2_key').notNull(),
+    contentId: text('content_id'),
+    disposition: text('disposition', { enum: ['attachment', 'inline'] })
+      .notNull()
+      .default('attachment'),
+  },
+  (table) => [index('attachments_message_idx').on(table.messageId)],
+);
+
+export const labels = sqliteTable(
+  'labels',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tone: text('tone', {
+      enum: ['secondary', 'primary', 'success', 'warning', 'danger', 'accent'],
+    })
+      .notNull()
+      .default('secondary'),
+  },
+  (table) => [uniqueIndex('labels_user_name_idx').on(table.userId, table.name)],
+);
+
+export const messageLabels = sqliteTable(
+  'message_labels',
+  {
+    id: text('id').primaryKey(),
+    messageId: text('message_id')
+      .notNull()
+      .references(() => messages.id, { onDelete: 'cascade' }),
+    labelId: text('label_id')
+      .notNull()
+      .references(() => labels.id, { onDelete: 'cascade' }),
+  },
+  (table) => [uniqueIndex('message_labels_unique_idx').on(table.messageId, table.labelId)],
+);
+
+export const folders = sqliteTable(
+  'folders',
+  {
+    id: text('id').primaryKey(),
+    parentId: text('parent_id').references((): AnySQLiteColumn => folders.id, {
+      onDelete: 'cascade',
+    }),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('folders_owner_parent_idx').on(table.ownerId, table.parentId)],
+);
+
+export const files = sqliteTable(
+  'files',
+  {
+    id: text('id').primaryKey(),
+    folderId: text('folder_id').references(() => folders.id, { onDelete: 'set null' }),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    r2Key: text('r2_key').notNull().unique(),
+    trashedAt: integer('trashed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('files_owner_folder_idx').on(table.ownerId, table.folderId)],
+);
+
+export const filePermissions = sqliteTable(
+  'file_permissions',
+  {
+    id: text('id').primaryKey(),
+    resourceType: text('resource_type', { enum: ['file', 'folder'] }).notNull(),
+    resourceId: text('resource_id').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['viewer', 'editor'] })
+      .notNull()
+      .default('viewer'),
+  },
+  (table) => [
+    uniqueIndex('file_permissions_unique_idx').on(
+      table.resourceType,
+      table.resourceId,
+      table.userId,
+    ),
+  ],
+);
+
+export const shareLinks = sqliteTable('share_links', {
+  id: text('id').primaryKey(),
+  fileId: text('file_id')
+    .notNull()
+    .references(() => files.id, { onDelete: 'cascade' }),
+  tokenHash: text('token_hash').notNull().unique(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+});
+
+export const calendars = sqliteTable('calendars', {
+  id: text('id').primaryKey(),
+  ownerId: text('owner_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  tone: text('tone', { enum: ['secondary', 'primary', 'accent', 'success', 'warning'] })
+    .notNull()
+    .default('secondary'),
+  color: text('color').notNull().default('#0B5BDB'),
+  visible: integer('visible', { mode: 'boolean' }).notNull().default(true),
+  timeZone: text('time_zone').notNull().default('America/Sao_Paulo'),
+});
+
+export const events = sqliteTable(
+  'events',
+  {
+    id: text('id').primaryKey(),
+    calendarId: text('calendar_id')
+      .notNull()
+      .references(() => calendars.id, { onDelete: 'cascade' }),
+    uid: text('uid').notNull().unique(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    location: text('location').notNull().default(''),
+    meetingUrl: text('meeting_url').notNull().default(''),
+    startsAt: integer('starts_at', { mode: 'timestamp_ms' }).notNull(),
+    endsAt: integer('ends_at', { mode: 'timestamp_ms' }).notNull(),
+    isAllDay: integer('is_all_day', { mode: 'boolean' }).notNull().default(false),
+    reminderMinutes: integer('reminder_minutes').notNull().default(10),
+    rrule: text('rrule'),
+    status: text('status', { enum: ['confirmed', 'cancelled'] })
+      .notNull()
+      .default('confirmed'),
+    myRsvp: text('my_rsvp', { enum: ['accepted', 'maybe', 'declined', 'pending'] })
+      .notNull()
+      .default('accepted'),
+  },
+  (table) => [
+    index('events_calendar_range_idx').on(table.calendarId, table.startsAt, table.endsAt),
+  ],
+);
+
+export const eventAttendees = sqliteTable(
+  'event_attendees',
+  {
+    id: text('id').primaryKey(),
+    eventId: text('event_id')
+      .notNull()
+      .references(() => events.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    name: text('name').notNull().default(''),
+    rsvpStatus: text('rsvp_status', { enum: ['pending', 'accepted', 'declined', 'maybe'] })
+      .notNull()
+      .default('pending'),
+  },
+  (table) => [uniqueIndex('event_attendees_unique_idx').on(table.eventId, table.email)],
+);

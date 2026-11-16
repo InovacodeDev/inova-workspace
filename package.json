@@ -1,0 +1,32 @@
+{
+  "name": "inova-mail",
+  "private": true,
+  "packageManager": "pnpm@10.15.0",
+  "scripts": {
+    "dev": "pnpm --filter @inovamail/workspace dev",
+    "build": "pnpm --filter @inovamail/workspace build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "eslint . --max-warnings 0",
+    "format:check": "prettier --check .",
+    "format": "prettier --write .",
+    "test": "pnpm -r test",
+    "cf-typegen": "pnpm --filter @inovamail/workspace cf-typegen",
+    "db:generate": "pnpm --filter @inovamail/db db:generate",
+    "local:docker": "./scripts/local-up.sh",
+    "local:email": "./scripts/simulate-email.sh"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.1",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.1",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.48.0"
+  }
+}

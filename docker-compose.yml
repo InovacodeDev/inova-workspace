@@ -1,0 +1,22 @@
+services:
+  inovamail:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: inovamail-local
+    ports:
+      - '8788:8788'
+    environment:
+      LOCAL_DEV_USER_EMAIL: ${LOCAL_DEV_USER_EMAIL:-admin@inovacode.dev}
+    volumes:
+      - ./apps/workspace/src:/app/apps/workspace/src
+      - ./apps/workspace/drizzle:/app/apps/workspace/drizzle
+      - ./packages/auth/src:/app/packages/auth/src
+      - ./packages/calendar/src:/app/packages/calendar/src
+      - ./packages/db/src:/app/packages/db/src
+      - ./packages/drive/src:/app/packages/drive/src
+      - ./packages/mail/src:/app/packages/mail/src
+      - wrangler_state:/app/apps/workspace/.wrangler
+
+volumes:
+  wrangler_state:

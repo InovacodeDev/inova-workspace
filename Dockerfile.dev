@@ -1,0 +1,27 @@
+FROM node:24-bookworm-slim
+
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+RUN corepack enable && corepack prepare pnpm@10.15.0 --activate
+
+WORKDIR /app
+
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY apps/workspace/package.json apps/workspace/package.json
+COPY packages/auth/package.json packages/auth/package.json
+COPY packages/calendar/package.json packages/calendar/package.json
+COPY packages/db/package.json packages/db/package.json
+COPY packages/drive/package.json packages/drive/package.json
+COPY packages/mail/package.json packages/mail/package.json
+
+RUN pnpm install --frozen-lockfile
+
+COPY . .
+
+RUN pnpm --filter @inovamail/workspace cf-typegen
+
+EXPOSE 8788
+
+CMD ["bash", "/app/scripts/docker-dev.sh"]
