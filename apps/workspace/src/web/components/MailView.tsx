@@ -298,52 +298,185 @@ export function MailView({
   const [composeError, setComposeError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  const fetchThreads = useCallback(async () => {
-    setLoadingList(true);
-    const params = new URLSearchParams();
-    if (activeLabelId) {
-      params.set('labelId', activeLabelId);
-    } else if (activeFolder === 'starred') {
-      params.set('starred', 'true');
-    } else {
-      params.set('folder', activeFolder);
-      if (activeFolder === 'inbox') {
-        params.set('category', activeCategory);
-      }
-    }
-    if (filterUnread) params.set('unread', 'true');
-    if (filterAttachment) params.set('hasAttachment', 'true');
-    if (searchQuery.trim()) params.set('q', searchQuery.trim());
+  const selectedThreadIdRef = useRef<string | null>(null);
+  const detailRef = useRef<ThreadDetailResponse | null>(null);
+  const syncInFlightRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
+  const knownInboxUnreadRef = useRef<number | null>(null);
+  const knownTopThreadIdRef = useRef<string | null>(null);
 
-    try {
-      const data = await apiFetch<ThreadListResponse>(`/api/v1/mail/threads?${params.toString()}`);
-      setThreadsList(data.threads);
-      setCounts(data.counts);
-      setLabelsList(data.labels);
-      onUnreadCountChange(data.counts.inboxUnread);
-      setSelectedThreadId((prev) => {
-        if (prev && data.threads.some((item) => item.id === prev)) {
-          return prev;
+  useEffect(() => {
+    selectedThreadIdRef.current = selectedThreadId;
+  }, [selectedThreadId]);
+
+  useEffect(() => {
+    detailRef.current = detail;
+  }, [detail]);
+
+  const loadDetail = useCallback(
+    async (threadId: string, options?: { silent?: boolean }) => {
+      if (!options?.silent) {
+        setLoadingDetail(true);
+      }
+      try {
+        const res = await apiFetch<ThreadDetailResponse>(`/api/v1/mail/threads/${threadId}`);
+        setDetail(res);
+        setCollapsedMessageIds((prev) => {
+          if (options?.silent) {
+            return prev;
+          }
+          return res.messages.length > 1
+            ? res.messages
+                .slice(0, -1)
+                .filter((item) => item.isRead)
+                .map((item) => item.id)
+            : [];
+        });
+        if (settings.markReadOnOpen) {
+          setThreadsList((prev) =>
+            prev.map((item) => (item.id === threadId ? { ...item, isRead: true } : item)),
+          );
         }
-        return data.threads[0]?.id ?? null;
-      });
-    } finally {
-      setLoadingList(false);
-    }
-  }, [
-    activeFolder,
-    activeCategory,
-    activeLabelId,
-    filterUnread,
-    filterAttachment,
-    searchQuery,
-    onUnreadCountChange,
-  ]);
+      } catch {
+        if (!options?.silent) {
+          setDetail(null);
+        }
+      } finally {
+        if (!options?.silent) {
+          setLoadingDetail(false);
+        }
+      }
+    },
+    [settings.markReadOnOpen],
+  );
+
+  const fetchThreads = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (silent && syncInFlightRef.current) {
+        return;
+      }
+      if (!silent) {
+        setLoadingList(true);
+      }
+      syncInFlightRef.current = true;
+
+      const params = new URLSearchParams();
+      if (activeLabelId) {
+        params.set('labelId', activeLabelId);
+      } else if (activeFolder === 'starred') {
+        params.set('starred', 'true');
+      } else {
+        params.set('folder', activeFolder);
+        if (activeFolder === 'inbox') {
+          params.set('category', activeCategory);
+        }
+      }
+      if (filterUnread) params.set('unread', 'true');
+      if (filterAttachment) params.set('hasAttachment', 'true');
+      if (searchQuery.trim()) params.set('q', searchQuery.trim());
+
+      try {
+        const data = await apiFetch<ThreadListResponse>(
+          `/api/v1/mail/threads?${params.toString()}`,
+        );
+        lastSyncAtRef.current = Date.now();
+
+        const topThread = data.threads[0];
+        const prevUnread = knownInboxUnreadRef.current;
+        const prevTopId = knownTopThreadIdRef.current;
+        if (silent && prevUnread !== null) {
+          const unreadIncreased = data.counts.inboxUnread > prevUnread;
+          const newInboxTop =
+            activeFolder === 'inbox' &&
+            !activeLabelId &&
+            topThread !== undefined &&
+            topThread.id !== prevTopId &&
+            !topThread.isRead;
+          if (unreadIncreased || newInboxTop) {
+            onShowToast({
+              text: topThread
+                ? `Novo e-mail de ${topThread.fromName}`
+                : 'Novo e-mail recebido na caixa de entrada.',
+            });
+          }
+        }
+        knownInboxUnreadRef.current = data.counts.inboxUnread;
+        knownTopThreadIdRef.current = topThread?.id ?? null;
+
+        setThreadsList(data.threads);
+        setCounts(data.counts);
+        setLabelsList(data.labels);
+        onUnreadCountChange(data.counts.inboxUnread);
+        setSelectedThreadId((prev) => {
+          if (prev && data.threads.some((item) => item.id === prev)) {
+            return prev;
+          }
+          return data.threads[0]?.id ?? null;
+        });
+
+        const currentThreadId = selectedThreadIdRef.current;
+        const currentDetail = detailRef.current;
+        if (silent && currentThreadId && currentDetail?.thread.id === currentThreadId) {
+          const updatedSummary = data.threads.find((item) => item.id === currentThreadId);
+          if (updatedSummary && updatedSummary.messageCount > currentDetail.messages.length) {
+            void loadDetail(currentThreadId, { silent: true });
+          }
+        }
+      } catch (error: unknown) {
+        if (!silent) {
+          throw error;
+        }
+      } finally {
+        syncInFlightRef.current = false;
+        if (!silent) {
+          setLoadingList(false);
+        }
+      }
+    },
+    [
+      activeFolder,
+      activeCategory,
+      activeLabelId,
+      filterUnread,
+      filterAttachment,
+      searchQuery,
+      loadDetail,
+      onShowToast,
+      onUnreadCountChange,
+    ],
+  );
 
   useEffect(() => {
     queueMicrotask(() => {
       void fetchThreads();
     });
+  }, [fetchThreads]);
+
+  useEffect(() => {
+    const pollIfVisible = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) {
+        return;
+      }
+      if (Date.now() - lastSyncAtRef.current < 10_000) {
+        return;
+      }
+      void fetchThreads({ silent: true });
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void fetchThreads({ silent: true });
+      }
+    }, 30_000);
+
+    document.addEventListener('visibilitychange', pollIfVisible);
+    window.addEventListener('focus', pollIfVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', pollIfVisible);
+      window.removeEventListener('focus', pollIfVisible);
+    };
   }, [fetchThreads]);
 
   useEffect(() => {
@@ -369,34 +502,6 @@ export function MailView({
       });
     }
   }, [composeToAddress, settings.signature, onClearExternalCompose]);
-
-  const loadDetail = useCallback(
-    async (threadId: string) => {
-      setLoadingDetail(true);
-      try {
-        const res = await apiFetch<ThreadDetailResponse>(`/api/v1/mail/threads/${threadId}`);
-        setDetail(res);
-        setCollapsedMessageIds(
-          res.messages.length > 1
-            ? res.messages
-                .slice(0, -1)
-                .filter((item) => item.isRead)
-                .map((item) => item.id)
-            : [],
-        );
-        if (settings.markReadOnOpen) {
-          setThreadsList((prev) =>
-            prev.map((item) => (item.id === threadId ? { ...item, isRead: true } : item)),
-          );
-        }
-      } catch {
-        setDetail(null);
-      } finally {
-        setLoadingDetail(false);
-      }
-    },
-    [settings.markReadOnOpen],
-  );
 
   useEffect(() => {
     if (!selectedThreadId) {

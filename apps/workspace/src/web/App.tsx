@@ -22,6 +22,12 @@ import type {
   WorkspaceUser,
 } from './components/types';
 
+interface MailUnreadSyncResponse {
+  counts: {
+    inboxUnread: number;
+  };
+}
+
 interface ToastState {
   id: string;
   text: string;
@@ -79,6 +85,41 @@ export function App() {
     window.addEventListener('storage', handleStorage);
     return () => window.removeEventListener('storage', handleStorage);
   }, []);
+
+  useEffect(() => {
+    if (isPublicAuthRoute) return;
+    document.title = unreadCount > 0 ? `(${unreadCount}) Inova Mail` : 'Inova Mail';
+  }, [isPublicAuthRoute, unreadCount]);
+
+  useEffect(() => {
+    if (isPublicAuthRoute || !bootstrap || activeSection === 'mail') return;
+
+    const syncUnreadCount = async () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      try {
+        const data = await apiFetch<MailUnreadSyncResponse>(
+          '/api/v1/mail/threads?folder=inbox&category=primary',
+        );
+        setUnreadCount(data.counts.inboxUnread);
+      } catch {
+        return;
+      }
+    };
+
+    const handleTriggerSync = () => {
+      void syncUnreadCount();
+    };
+
+    const intervalId = window.setInterval(handleTriggerSync, 30_000);
+
+    document.addEventListener('visibilitychange', handleTriggerSync);
+    window.addEventListener('focus', handleTriggerSync);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleTriggerSync);
+      window.removeEventListener('focus', handleTriggerSync);
+    };
+  }, [isPublicAuthRoute, bootstrap, activeSection]);
 
   const showToast = useCallback((options: { text: string; onUndo?: () => void }) => {
     const id = crypto.randomUUID();
