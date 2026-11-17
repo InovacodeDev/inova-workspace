@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "pnpm --filter @inovamail/workspace dev",
     "build": "pnpm --filter @inovamail/workspace build",
+    "deploy": "pnpm --filter @inovamail/workspace run deploy",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",

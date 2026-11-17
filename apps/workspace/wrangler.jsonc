@@ -28,12 +28,9 @@
       "bucket_name": "inovamail-storage",
     },
   ],
-  "triggers": {
-    "crons": ["0 3 * * *"],
-  },
   "vars": {
     "APP_URL": "https://mail.inovacode.dev",
     "ALLOWED_EMAIL_DOMAIN": "inovacode.dev",
-    "CF_TEAM_DOMAIN": "https://novacode.cloudflareaccess.com",
+    "CF_TEAM_DOMAIN": "https://inovacode-dev.cloudflareaccess.com",
   },
 }
