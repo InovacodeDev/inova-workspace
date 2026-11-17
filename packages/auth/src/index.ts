@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
+export * from './adminGuard.ts';
 export * from './crypto.ts';
 export * from './oidc.ts';
 export * from './webauthn.ts';
