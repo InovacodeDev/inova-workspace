@@ -5,5 +5,8 @@ export function createDb(d1: D1Database) {
   return drizzle(d1, { schema });
 }
 
-export type InovaMailDb = ReturnType<typeof createDb>;
+export type AppDb = ReturnType<typeof createDb>;
+export type InovaMailDb = AppDb;
 export * from './schema.ts';
+export * from './audit.ts';
+export * from './features.ts';

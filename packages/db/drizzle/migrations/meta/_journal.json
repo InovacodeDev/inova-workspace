@@ -22,6 +22,13 @@
       "when": 1794912491420,
       "tag": "0002_fluffy_justin_hammer",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1794959087759,
+      "tag": "0003_opposite_synch",
+      "breakpoints": true
     }
   ]
 }
