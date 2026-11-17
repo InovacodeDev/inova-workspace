@@ -11,22 +11,34 @@ import {
   userSettings,
 } from '@inovamail/db';
 import { buildRawEmailR2Key, parseRawEmail } from '@inovamail/mail';
-import { ensureProvisionedUser, isLocalDevRequest } from './server/provisioning.ts';
+import {
+  ensureProvisionedUser,
+  isLocalDevRequest,
+  serializePublicUser,
+} from './server/provisioning.ts';
+import { createAdminRoutes } from './server/routes-admin.ts';
 import { createCalendarRoutes } from './server/routes-calendar.ts';
 import { createMailRoutes } from './server/routes-mail.ts';
 import { createSearchRoutes } from './server/routes-search.ts';
 import { createSettingsRoutes, getUserStorageSummary } from './server/routes-settings.ts';
+import {
+  createOidcProviderRoutes,
+  createPublicAuthRoutes,
+  createSecurityRoutes,
+} from './server/routes-sso.ts';
 import type { AppOptions, HonoAppContext, WorkerEnv } from './server/types.ts';
 
 function createApp(options: AppOptions = {}) {
   const instance = new Hono<HonoAppContext>();
+
+  instance.route('/', createOidcProviderRoutes());
 
   instance.get('/api/v1/health', (c) => {
     return c.json({ ok: true, domain: c.env.ALLOWED_EMAIL_DOMAIN, outboundEnabled: false });
   });
 
   instance.use('/api/v1/*', async (c, next) => {
-    if (c.req.path === '/api/v1/health') {
+    if (c.req.path === '/api/v1/health' || c.req.path.startsWith('/api/v1/public/')) {
       await next();
       return;
     }
@@ -96,7 +108,7 @@ function createApp(options: AppOptions = {}) {
     const storage = await getUserStorageSummary(c.env, user.id);
 
     return c.json({
-      user,
+      user: serializePublicUser(user),
       settings,
       mailboxes: memberships,
       storage,
@@ -115,6 +127,9 @@ function createApp(options: AppOptions = {}) {
     });
   });
 
+  instance.route('/api/v1', createPublicAuthRoutes());
+  instance.route('/api/v1', createSecurityRoutes());
+  instance.route('/api/v1', createAdminRoutes());
   instance.route('/api/v1', createMailRoutes());
   instance.route('/api/v1', createCalendarRoutes());
   instance.route('/api/v1', createSettingsRoutes());

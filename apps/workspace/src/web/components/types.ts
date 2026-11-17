@@ -21,7 +21,38 @@ export interface WorkspaceUser {
   name: string;
   recoveryEmail: string | null;
   role: 'admin' | 'member';
-  status: 'active' | 'disabled';
+  status: 'pending' | 'active' | 'disabled';
+  hasPassword?: boolean;
+}
+
+export interface PasskeyItem {
+  id: string;
+  name: string;
+  deviceType: 'singleDevice' | 'multiDevice';
+  backedUp: boolean;
+  aaguid: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  name: string;
+  recoveryEmail: string | null;
+  role: 'admin' | 'member';
+  status: 'pending' | 'active' | 'disabled';
+  hasPassword: boolean;
+  passkeyCount: number;
+  activatedAt: string | null;
+  createdAt: string;
+}
+
+export interface OidcClientItem {
+  id: string;
+  name: string;
+  redirectUris: string[];
+  createdAt: string;
 }
 
 export interface UserSettingsData {

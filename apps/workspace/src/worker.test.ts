@@ -154,4 +154,46 @@ void describe('workspace worker routes', async () => {
     );
     assert.equal(response.status, 404);
   });
+
+  await it('exposes OIDC discovery metadata without Access header', async () => {
+    const response = await app.fetch(
+      new Request('https://mail.inovacode.dev/.well-known/openid-configuration'),
+      createMockEnv({ CF_ACCESS_AUD: 'aud-test' }),
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json<{
+      issuer: string;
+      authorization_endpoint: string;
+      token_endpoint: string;
+      userinfo_endpoint: string;
+      jwks_uri: string;
+      code_challenge_methods_supported: string[];
+    }>();
+    assert.equal(body.issuer, 'https://mail.inovacode.dev');
+    assert.equal(body.authorization_endpoint, 'https://mail.inovacode.dev/oauth/authorize');
+    assert.equal(body.token_endpoint, 'https://mail.inovacode.dev/oauth/token');
+    assert.equal(body.userinfo_endpoint, 'https://mail.inovacode.dev/oauth/userinfo');
+    assert.equal(body.jwks_uri, 'https://mail.inovacode.dev/.well-known/jwks.json');
+    assert.deepEqual(body.code_challenge_methods_supported, ['S256']);
+  });
+
+  await it('validates missing token on public activation inspect without Access header', async () => {
+    const response = await app.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/public/activation/inspect'),
+      createMockEnv({ CF_ACCESS_AUD: 'aud-test' }),
+    );
+    assert.equal(response.status, 400);
+  });
+
+  await it('requires authentication on /api/v1/security/password', async () => {
+    const response = await app.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/security/password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ newPassword: 'ValidPassword123!' }),
+      }),
+      createMockEnv({ CF_ACCESS_AUD: 'aud-test' }),
+    );
+    assert.equal(response.status, 401);
+  });
 });

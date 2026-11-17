@@ -9,12 +9,134 @@ export const users = sqliteTable('users', {
   role: text('role', { enum: ['admin', 'member'] })
     .notNull()
     .default('member'),
-  status: text('status', { enum: ['active', 'disabled'] })
+  status: text('status', { enum: ['pending', 'active', 'disabled'] })
     .notNull()
     .default('active'),
+  passwordHash: text('password_hash'),
+  activatedAt: integer('activated_at', { mode: 'timestamp_ms' }),
   createdAt: integer('created_at', { mode: 'timestamp_ms' })
     .notNull()
     .$defaultFn(() => new Date()),
+});
+
+export const activationTokens = sqliteTable(
+  'activation_tokens',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('activation_tokens_user_idx').on(table.userId)],
+);
+
+export const passkeys = sqliteTable(
+  'passkeys',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull().default('Chave de acesso'),
+    publicKey: text('public_key').notNull(),
+    counter: integer('counter').notNull().default(0),
+    deviceType: text('device_type', { enum: ['singleDevice', 'multiDevice'] })
+      .notNull()
+      .default('multiDevice'),
+    backedUp: integer('backed_up', { mode: 'boolean' }).notNull().default(false),
+    transportsJson: text('transports_json').notNull().default('[]'),
+    aaguid: text('aaguid').notNull().default(''),
+    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('passkeys_user_idx').on(table.userId)],
+);
+
+export const authChallenges = sqliteTable('auth_challenges', {
+  id: text('id').primaryKey(),
+  userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+  kind: text('kind', { enum: ['webauthn_reg', 'webauthn_auth'] }).notNull(),
+  challenge: text('challenge').notNull(),
+  expectedUv: text('expected_uv', { enum: ['preferred', 'required'] })
+    .notNull()
+    .default('preferred'),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+});
+
+export const ssoSessions = sqliteTable(
+  'sso_sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('sso_sessions_user_idx').on(table.userId)],
+);
+
+export const oidcSigningKeys = sqliteTable('oidc_signing_keys', {
+  kid: text('kid').primaryKey(),
+  alg: text('alg').notNull().default('RS256'),
+  publicJwkJson: text('public_jwk_json').notNull(),
+  privateJwkJson: text('private_jwk_json').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const oidcClients = sqliteTable('oidc_clients', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  clientSecretHash: text('client_secret_hash').notNull(),
+  redirectUrisJson: text('redirect_uris_json').notNull(),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const oidcAuthCodes = sqliteTable('oidc_auth_codes', {
+  codeHash: text('code_hash').primaryKey(),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => oidcClients.id, { onDelete: 'cascade' }),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  redirectUri: text('redirect_uri').notNull(),
+  scope: text('scope').notNull().default('openid email profile'),
+  nonce: text('nonce'),
+  codeChallenge: text('code_challenge'),
+  codeChallengeMethod: text('code_challenge_method'),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
+  usedAt: integer('used_at', { mode: 'timestamp_ms' }),
+});
+
+export const oidcAccessTokens = sqliteTable('oidc_access_tokens', {
+  tokenHash: text('token_hash').primaryKey(),
+  userId: text('user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  clientId: text('client_id')
+    .notNull()
+    .references(() => oidcClients.id, { onDelete: 'cascade' }),
+  scope: text('scope').notNull(),
+  expiresAt: integer('expires_at', { mode: 'timestamp_ms' }).notNull(),
 });
 
 export const userSettings = sqliteTable('user_settings', {

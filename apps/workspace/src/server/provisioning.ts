@@ -3,6 +3,20 @@ import type { AccessIdentity } from '@inovamail/auth';
 import { calendars, createDb, userSettings, users } from '@inovamail/db';
 import type { WorkerEnv } from './types.ts';
 
+export function serializePublicUser(user: typeof users.$inferSelect) {
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    recoveryEmail: user.recoveryEmail,
+    role: user.role,
+    status: user.status,
+    hasPassword: Boolean(user.passwordHash),
+    activatedAt: user.activatedAt ? user.activatedAt.toISOString() : null,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
 export function isLocalDevRequest(env: WorkerEnv, requestUrl: string): boolean {
   const host = new URL(requestUrl).hostname;
   const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';

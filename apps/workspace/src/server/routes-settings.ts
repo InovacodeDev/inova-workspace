@@ -11,7 +11,7 @@ import {
   userSettings,
   users,
 } from '@inovamail/db';
-import { ensureProvisionedUser } from './provisioning.ts';
+import { ensureProvisionedUser, serializePublicUser } from './provisioning.ts';
 import type { HonoAppContext, WorkerEnv } from './types.ts';
 
 const DEFAULT_QUOTA_BYTES = 15 * 1024 * 1024 * 1024;
@@ -125,7 +125,7 @@ export function createSettingsRoutes() {
     const storage = await getUserStorageSummary(c.env, user.id);
 
     return c.json({
-      user,
+      user: serializePublicUser(user),
       settings,
       storage,
       domain: c.env.ALLOWED_EMAIL_DOMAIN,
@@ -201,7 +201,10 @@ export function createSettingsRoutes() {
       .where(eq(userSettings.userId, user.id))
       .get();
 
-    return c.json({ user: updatedUser, settings: updatedSettings });
+    return c.json({
+      user: updatedUser ? serializePublicUser(updatedUser) : serializePublicUser(user),
+      settings: updatedSettings,
+    });
   });
 
   router.get('/storage', async (c) => {

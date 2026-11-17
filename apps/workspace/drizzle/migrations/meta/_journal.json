@@ -15,6 +15,13 @@
       "when": 1794859082527,
       "tag": "0001_right_calypso",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1794912491420,
+      "tag": "0002_fluffy_justin_hammer",
+      "breakpoints": true
     }
   ]
 }

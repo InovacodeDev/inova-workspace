@@ -15,8 +15,10 @@ import {
   Trash,
   User,
   UserCircle,
+  UsersThree,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
+import { AdminSsoPanel, SecurityCredentialsPanel } from './SecurityAndAdminPanels';
 import { applyThemePreference, formatBytes } from './theme';
 import { Avatar, Button, SelectField, Switch, TextAreaField, TextField } from './UiPrimitives';
 import type {
@@ -37,7 +39,8 @@ export type SettingsTab =
   | 'calendar'
   | 'privacy'
   | 'domains'
-  | 'storage';
+  | 'storage'
+  | 'admin';
 
 interface SettingsViewProps {
   initialTab?: SettingsTab;
@@ -61,10 +64,16 @@ const ACCOUNT_ITEMS: Array<{ id: SettingsTab; label: string; icon: typeof Gear }
   { id: 'calendar', label: 'Agenda', icon: CalendarBlank },
 ];
 
-const SYSTEM_ITEMS: Array<{ id: SettingsTab; label: string; icon: typeof Gear }> = [
+const SYSTEM_ITEMS: Array<{
+  id: SettingsTab;
+  label: string;
+  icon: typeof Gear;
+  adminOnly?: boolean;
+}> = [
   { id: 'privacy', label: 'Privacidade e segurança', icon: ShieldCheck },
   { id: 'domains', label: 'Domínios próprios', icon: Globe },
   { id: 'storage', label: 'Plano e armazenamento', icon: HardDrive },
+  { id: 'admin', label: 'Administração (Contas & SSO)', icon: UsersThree, adminOnly: true },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -215,6 +224,7 @@ export function SettingsView({
   };
 
   const handleLogout = async () => {
+    await apiFetch('/api/v1/public/logout', { method: 'POST' }).catch(() => {});
     const res = await apiFetch<{ ok: boolean; logoutUrl: string | null }>('/api/v1/auth/logout', {
       method: 'POST',
     });
@@ -270,31 +280,33 @@ export function SettingsView({
 
           <div className="border-t border-border-subtle pt-3">
             <ul className="space-y-0.5">
-              {SYSTEM_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.id;
-                return (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      aria-current={active ? 'page' : undefined}
-                      onClick={() => setActiveTab(item.id)}
-                      className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
-                        active
-                          ? 'bg-bg-selected font-semibold text-primary-subtle-text'
-                          : 'font-medium text-text-primary hover:bg-bg-hover'
-                      }`}
-                    >
-                      <Icon
-                        size={20}
-                        weight={active ? 'fill' : 'regular'}
-                        className={active ? 'text-primary-fill' : 'text-text-secondary'}
-                      />
-                      <span className="truncate">{item.label}</span>
-                    </button>
-                  </li>
-                );
-              })}
+              {SYSTEM_ITEMS.filter((item) => !item.adminOnly || user.role === 'admin').map(
+                (item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
+                          active
+                            ? 'bg-bg-selected font-semibold text-primary-subtle-text'
+                            : 'font-medium text-text-primary hover:bg-bg-hover'
+                        }`}
+                      >
+                        <Icon
+                          size={20}
+                          weight={active ? 'fill' : 'regular'}
+                          className={active ? 'text-primary-fill' : 'text-text-secondary'}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                },
+              )}
             </ul>
           </div>
         </div>
@@ -732,27 +744,35 @@ export function SettingsView({
           )}
 
           {activeTab === 'privacy' && (
-            <div className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1 space-y-4">
-              <h2 className="text-heading-sm text-text-primary">Privacidade e segurança</h2>
-              <p className="text-body-sm text-text-secondary">
-                Autenticação gerenciada via Cloudflare Access Zero Trust ({teamDomain}).
-              </p>
-              <div className="flex items-center justify-between py-2">
-                <div>
-                  <p className="text-label-md text-text-primary">Carregar imagens externas</p>
-                  <p className="text-body-sm text-text-secondary">
-                    Bloqueia pixels externos por padrão durante a leitura de HTML.
-                  </p>
+            <div className="space-y-4">
+              <div className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1 space-y-4">
+                <h2 className="text-heading-sm text-text-primary">Privacidade e leitura</h2>
+                <p className="text-body-sm text-text-secondary">
+                  Sessão protegida por InovaMail SSO e Cloudflare Access Zero Trust ({teamDomain}).
+                </p>
+                <div className="flex items-center justify-between py-2">
+                  <div>
+                    <p className="text-label-md text-text-primary">Carregar imagens externas</p>
+                    <p className="text-body-sm text-text-secondary">
+                      Bloqueia pixels externos por padrão durante a leitura de HTML.
+                    </p>
+                  </div>
+                  <Switch
+                    label="Carregar imagens externas"
+                    checked={draftSettings.loadExternalImages}
+                    onChange={(checked) =>
+                      setDraftSettings((prev) => ({ ...prev, loadExternalImages: checked }))
+                    }
+                  />
                 </div>
-                <Switch
-                  label="Carregar imagens externas"
-                  checked={draftSettings.loadExternalImages}
-                  onChange={(checked) =>
-                    setDraftSettings((prev) => ({ ...prev, loadExternalImages: checked }))
-                  }
-                />
               </div>
+
+              <SecurityCredentialsPanel onShowToast={onShowToast} />
             </div>
+          )}
+
+          {activeTab === 'admin' && user.role === 'admin' && (
+            <AdminSsoPanel domain={domain} teamDomain={teamDomain} onShowToast={onShowToast} />
           )}
 
           {activeTab === 'domains' && (

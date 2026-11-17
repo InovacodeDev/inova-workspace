@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { apiFetch } from './components/api';
 import { AppShell } from './components/AppShell';
+import { AccountActivationView, SsoLoginView } from './components/AuthViews';
 import { BrandLogo } from './components/BrandLogo';
 import { CalendarView } from './components/CalendarView';
 import { MailView } from './components/MailView';
@@ -41,6 +42,10 @@ export function App() {
     getStoredThemePreference(),
   );
   const [toast, setToast] = useState<ToastState | null>(null);
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isActivationRoute = pathname === '/activate';
+  const isSsoLoginRoute = pathname === '/sso/login';
+  const isPublicAuthRoute = isActivationRoute || isSsoLoginRoute;
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -55,10 +60,14 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    if (isPublicAuthRoute) {
+      applyThemePreference(getStoredThemePreference());
+      return;
+    }
     queueMicrotask(() => {
       void loadWorkspace();
     });
-  }, [loadWorkspace]);
+  }, [isPublicAuthRoute, loadWorkspace]);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -109,6 +118,24 @@ export function App() {
   const handleStorageChanged = (storage: StorageSummary) => {
     setBootstrap((prev) => (prev ? { ...prev, storage } : prev));
   };
+
+  if (isActivationRoute) {
+    return (
+      <>
+        <AccountActivationView onShowToast={showToast} />
+        <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
+
+  if (isSsoLoginRoute) {
+    return (
+      <>
+        <SsoLoginView onShowToast={showToast} />
+        <ToastBanner toast={toast} onDismiss={() => setToast(null)} />
+      </>
+    );
+  }
 
   if (loadError) {
     return (
