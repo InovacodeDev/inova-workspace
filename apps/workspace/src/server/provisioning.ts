@@ -36,7 +36,8 @@ function deriveDisplayName(email: string): string {
 
 export async function ensureProvisionedUser(env: WorkerEnv, identity: AccessIdentity) {
   const db = createDb(env.DB);
-  const existing = await db.select().from(users).where(eq(users.email, identity.email)).get();
+  const normalizedEmail = identity.email.trim().toLowerCase();
+  const existing = await db.select().from(users).where(eq(users.email, normalizedEmail)).get();
   if (existing) {
     const existingSettings = await db
       .select()
@@ -65,22 +66,26 @@ export async function ensureProvisionedUser(env: WorkerEnv, identity: AccessIden
     return existing;
   }
 
+  const firstExistingUser = await db.select({ id: users.id }).from(users).limit(1).get();
+  const initialRole: 'admin' | 'member' = firstExistingUser ? 'member' : 'admin';
+
   const userId = crypto.randomUUID();
   const mailboxId = crypto.randomUUID();
   const calendarId = crypto.randomUUID();
-  const displayName = deriveDisplayName(identity.email);
+  const displayName = deriveDisplayName(normalizedEmail);
+  const nowMs = Date.now();
 
   await env.DB.batch([
     env.DB.prepare(
       'INSERT INTO users (id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(userId, identity.email, displayName, 'admin', 'active', Date.now()),
+    ).bind(userId, normalizedEmail, displayName, initialRole, 'active', nowMs),
     env.DB.prepare('INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)').bind(
       userId,
-      Date.now(),
+      nowMs,
     ),
     env.DB.prepare(
       'INSERT INTO mailboxes (id, address, display_name, type, created_at) VALUES (?, ?, ?, ?, ?)',
-    ).bind(mailboxId, identity.email, displayName, 'personal', Date.now()),
+    ).bind(mailboxId, normalizedEmail, displayName, 'personal', nowMs),
     env.DB.prepare(
       'INSERT INTO mailbox_members (id, mailbox_id, user_id, permission) VALUES (?, ?, ?, ?)',
     ).bind(crypto.randomUUID(), mailboxId, userId, 'owner'),
