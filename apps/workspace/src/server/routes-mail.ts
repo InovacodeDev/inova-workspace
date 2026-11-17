@@ -18,6 +18,7 @@ import {
   buildRawEmailR2Key,
   buildSimpleRfc822,
   buildSnippet,
+  parseRawEmail,
   stripUnsafeHtml,
 } from '@inovamail/mail';
 import { ensureProvisionedUser } from './provisioning.ts';
@@ -351,14 +352,40 @@ export function createMailRoutes() {
       }
     }
 
-    return c.json({
-      thread: {
-        id: thread.id,
-        subject: thread.subject,
-        messageCount: thread.messageCount,
-      },
-      messages: threadMessages.map((msg) => {
-        const cleanHtml = msg.bodyHtml ? stripUnsafeHtml(msg.bodyHtml) : '';
+    const resolvedMessages = await Promise.all(
+      threadMessages.map(async (msg) => {
+        let sourceHtml = msg.bodyHtml;
+        if (
+          sourceHtml &&
+          !sourceHtml.toLowerCase().includes('<style') &&
+          msg.rawR2Key &&
+          !msg.rawR2Key.startsWith('seed/') &&
+          c.env.BUCKET
+        ) {
+          const rawObj = await c.env.BUCKET.get(msg.rawR2Key).catch(() => null);
+          if (rawObj) {
+            const parsed = await parseRawEmail(await rawObj.arrayBuffer()).catch(() => null);
+            if (parsed?.html) {
+              sourceHtml = parsed.html;
+            }
+          }
+        }
+
+        let cleanHtml = sourceHtml ? stripUnsafeHtml(sourceHtml) : '';
+        const msgAttachments = attRows.filter((att) => att.messageId === msg.id);
+
+        for (const att of msgAttachments) {
+          if (!att.contentId) continue;
+          const cid = att.contentId.replace(/^<|>$/g, '').trim();
+          if (!cid) continue;
+          const escapedCid = cid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          const cidRegex = new RegExp(`(["'])cid:${escapedCid}\\1`, 'gi');
+          cleanHtml = cleanHtml.replace(
+            cidRegex,
+            `$1/api/v1/mail/attachments/${att.id}?inline=1$1`,
+          );
+        }
+
         return {
           id: msg.id,
           fromName: msg.fromName || msg.fromAddr,
@@ -368,26 +395,37 @@ export function createMailRoutes() {
           subject: msg.subject,
           bodyText: msg.bodyText,
           bodyHtml: cleanHtml,
-          hasExternalImages: /<img\b[^>]*src\s*=\s*["']https?:/i.test(cleanHtml),
+          hasExternalImages:
+            /<img\b[^>]*src\s*=\s*["']https?:/i.test(cleanHtml) ||
+            /background\s*=\s*["']https?:/i.test(cleanHtml) ||
+            /url\(\s*["']?https?:/i.test(cleanHtml),
           folder: msg.folder,
           category: msg.category,
           isRead: settings?.markReadOnOpen ? true : msg.isRead,
           isStarred: msg.isStarred,
           internetMessageId: msg.internetMessageId,
           receivedAt: msg.receivedAt.toISOString(),
-          attachments: attRows
-            .filter((att) => att.messageId === msg.id)
-            .map((att) => ({
-              id: att.id,
-              filename: att.filename,
-              mimeType: att.mimeType,
-              sizeBytes: att.sizeBytes,
-            })),
+          attachments: msgAttachments.map((att) => ({
+            id: att.id,
+            filename: att.filename,
+            mimeType: att.mimeType,
+            sizeBytes: att.sizeBytes,
+            disposition: att.disposition,
+          })),
           labels: labelJoinRows
             .filter((row) => row.messageId === msg.id)
             .map((row) => ({ id: row.id, name: row.name, tone: row.tone })),
         };
       }),
+    );
+
+    return c.json({
+      thread: {
+        id: thread.id,
+        subject: thread.subject,
+        messageCount: thread.messageCount,
+      },
+      messages: resolvedMessages,
       inviteEvent,
     });
   });
@@ -756,6 +794,7 @@ export function createMailRoutes() {
         filename: attachments.filename,
         mimeType: attachments.mimeType,
         r2Key: attachments.r2Key,
+        disposition: attachments.disposition,
         mailboxId: messages.mailboxId,
       })
       .from(attachments)
@@ -773,10 +812,17 @@ export function createMailRoutes() {
     }
 
     const safeName = row.filename.replace(/["\r\n]/g, '_');
+    const allowInline =
+      c.req.query('inline') === '1' &&
+      row.mimeType.startsWith('image/') &&
+      row.mimeType !== 'image/svg+xml';
+    const contentDisposition = allowInline ? 'inline' : 'attachment';
     return new Response(object.body, {
       headers: {
         'Content-Type': row.mimeType,
-        'Content-Disposition': `attachment; filename="${safeName}"`,
+        'Content-Disposition': `${contentDisposition}; filename="${safeName}"`,
+        'X-Content-Type-Options': 'nosniff',
+        ...(allowInline ? { 'Cache-Control': 'private, max-age=3600' } : {}),
       },
     });
   });

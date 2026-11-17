@@ -41,6 +41,30 @@ void describe('mail helpers', async () => {
     assert.equal(clean.includes('javascript:'), false);
   });
 
+  await it('preserves safe email styles while stripping dangerous CSS directives', () => {
+    const emailHtml =
+      '<style>@import url(https://evil.test/x.css); .preheader { display: none; }</style><p style="color:#141413;">Olá</p>';
+    const clean = stripUnsafeHtml(emailHtml);
+    assert.equal(clean.includes('.preheader { display: none; }'), true);
+    assert.equal(clean.includes('@import'), false);
+    assert.equal(clean.includes('color:#141413;'), true);
+  });
+
+  await it('extracts readable snippet without CSS text for HTML-only emails', async () => {
+    const raw = [
+      'From: "Claude Team" <team@email.claude.com>',
+      'To: admin@inovacode.dev',
+      'Subject: Welcome',
+      'Content-Type: text/html; charset=utf-8',
+      '',
+      '<!DOCTYPE html><html><head><style>body { margin: 0; color: #141413; }</style></head><body><h1>Welcome to Claude</h1><p>Start building today.</p></body></html>',
+    ].join('\r\n');
+
+    const parsed = await parseRawEmail(new TextEncoder().encode(raw).buffer);
+    assert.equal(parsed.snippet.includes('margin: 0'), false);
+    assert.equal(parsed.snippet.includes('Welcome to Claude'), true);
+  });
+
   await it('builds valid RFC 822 text messages', () => {
     const raw = buildSimpleRfc822({
       fromName: 'Tito',

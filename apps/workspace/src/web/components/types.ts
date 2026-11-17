@@ -112,6 +112,7 @@ export interface AttachmentItem {
   filename: string;
   mimeType: string;
   sizeBytes: number;
+  disposition?: 'attachment' | 'inline';
 }
 
 export interface MessageItem {

@@ -27,7 +27,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { ApiError, apiFetch } from './api';
-import { renderSafeEmailHtml } from './sanitize';
+import { prepareSafeEmailDocument, renderPlainTextEmail } from './sanitize';
 import { formatBytes } from './theme';
 import {
   Avatar,
@@ -97,34 +97,106 @@ interface MessageBodyProps {
 }
 
 function SanitizedMessageBody({ message, allowExternalImages }: MessageBodyProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+  const plainRef = useRef<HTMLDivElement>(null);
+  const cleanupObserverRef = useRef<(() => void) | null>(null);
   const [revealImages, setRevealImages] = useState(false);
-  const [hasBlockedImages, setHasBlockedImages] = useState(false);
+  const [frameHeight, setFrameHeight] = useState(120);
+  const [htmlDoc, setHtmlDoc] = useState<{ srcDoc: string; hasBlockedExternalImages: boolean }>({
+    srcDoc: '',
+    hasBlockedExternalImages: false,
+  });
 
   const effectiveAllow = allowExternalImages || revealImages;
+  const hasHtml = Boolean(message.bodyHtml.trim());
 
   useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
+    if (!hasHtml) return;
     let cancelled = false;
-    void renderSafeEmailHtml({
-      container: el,
+    void prepareSafeEmailDocument({
       html: message.bodyHtml,
-      fallbackText: message.bodyText,
       allowExternalImages: effectiveAllow,
-    }).then((blocked) => {
+    }).then((result) => {
       if (!cancelled) {
-        setHasBlockedImages(blocked);
+        setHtmlDoc(result);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [message.bodyHtml, message.bodyText, effectiveAllow]);
+  }, [hasHtml, message.bodyHtml, effectiveAllow]);
+
+  useEffect(() => {
+    if (hasHtml) return;
+    const el = plainRef.current;
+    if (!el) return;
+    renderPlainTextEmail(el, message.bodyText);
+  }, [hasHtml, message.bodyText]);
+
+  useEffect(() => {
+    return () => {
+      cleanupObserverRef.current?.();
+      cleanupObserverRef.current = null;
+    };
+  }, []);
+
+  const handleIframeLoad = useCallback(() => {
+    cleanupObserverRef.current?.();
+    cleanupObserverRef.current = null;
+
+    const iframe = iframeRef.current;
+    const doc = iframe?.contentDocument;
+    if (!doc) return;
+
+    let timeoutId: ReturnType<typeof setTimeout> | null = null;
+
+    const updateHeight = () => {
+      const target = doc.body ?? doc.documentElement;
+      const bodyHeight = doc.body?.scrollHeight ?? 0;
+      const measured = Math.max(target.scrollHeight, bodyHeight, 48);
+      const nextHeight = Math.ceil(measured) + 2;
+      setFrameHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+    };
+
+    const scheduleHeightUpdate = () => {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+      timeoutId = setTimeout(updateHeight, 16);
+    };
+
+    updateHeight();
+
+    const resizeObserver = new ResizeObserver(() => {
+      scheduleHeightUpdate();
+    });
+    resizeObserver.observe(doc.body ?? doc.documentElement);
+    window.addEventListener('resize', scheduleHeightUpdate);
+
+    const images = Array.from(doc.querySelectorAll('img'));
+    for (const img of images) {
+      if (!img.complete) {
+        img.addEventListener('load', scheduleHeightUpdate, { once: true });
+        img.addEventListener('error', scheduleHeightUpdate, { once: true });
+      }
+    }
+
+    cleanupObserverRef.current = () => {
+      if (timeoutId !== null) {
+        clearTimeout(timeoutId);
+      }
+      resizeObserver.disconnect();
+      window.removeEventListener('resize', scheduleHeightUpdate);
+      for (const img of images) {
+        img.removeEventListener('load', scheduleHeightUpdate);
+        img.removeEventListener('error', scheduleHeightUpdate);
+      }
+    };
+  }, []);
 
   return (
     <div className="space-y-3">
-      {hasBlockedImages && !effectiveAllow && (
+      {hasHtml && htmlDoc.hasBlockedExternalImages && !effectiveAllow && (
         <div className="flex items-center justify-between gap-3 rounded-[10px] border border-border-default bg-bg-sunken px-3 py-2 text-body-sm text-text-secondary">
           <span>Imagens externas ocultadas por privacidade.</span>
           <Button size="sm" variant="secondary" onClick={() => setRevealImages(true)}>
@@ -132,10 +204,25 @@ function SanitizedMessageBody({ message, allowExternalImages }: MessageBodyProps
           </Button>
         </div>
       )}
-      <div
-        ref={containerRef}
-        className="prose-email whitespace-pre-wrap break-words text-body-md leading-relaxed text-text-primary [&_a]:text-text-link [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border-default [&_blockquote]:pl-3 [&_blockquote]:text-text-secondary [&_p]:mb-2 [&_ul]:list-disc [&_ul]:pl-5"
-      />
+
+      {hasHtml ? (
+        <div className="overflow-hidden rounded-[12px] border border-border-default bg-white">
+          <iframe
+            ref={iframeRef}
+            title={`Mensagem: ${message.subject}`}
+            sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            srcDoc={htmlDoc.srcDoc}
+            style={{ height: `${frameHeight}px` }}
+            onLoad={handleIframeLoad}
+            className="block w-full border-0 bg-white"
+          />
+        </div>
+      ) : (
+        <div
+          ref={plainRef}
+          className="break-words text-body-md leading-relaxed text-text-primary [&_a]:text-text-link [&_a]:underline [&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-border-default [&_blockquote]:pl-3 [&_blockquote]:text-text-secondary"
+        />
+      )}
     </div>
   );
 }
@@ -192,6 +279,7 @@ export function MailView({
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [collapsedMessageIds, setCollapsedMessageIds] = useState<string[]>([]);
 
   const [newLabelOpen, setNewLabelOpen] = useState(false);
   const [newLabelName, setNewLabelName] = useState('');
@@ -288,6 +376,14 @@ export function MailView({
       try {
         const res = await apiFetch<ThreadDetailResponse>(`/api/v1/mail/threads/${threadId}`);
         setDetail(res);
+        setCollapsedMessageIds(
+          res.messages.length > 1
+            ? res.messages
+                .slice(0, -1)
+                .filter((item) => item.isRead)
+                .map((item) => item.id)
+            : [],
+        );
         if (settings.markReadOnOpen) {
           setThreadsList((prev) =>
             prev.map((item) => (item.id === threadId ? { ...item, isRead: true } : item)),
@@ -1313,71 +1409,138 @@ export function MailView({
                 </div>
               )}
 
-              <div className="space-y-4">
-                {visibleMessages.map((msg) => (
-                  <article
-                    key={msg.id}
-                    className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1"
-                  >
-                    <header className="mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-4">
-                      <div className="flex items-center gap-3">
-                        <Avatar name={msg.fromName} size="lg" />
-                        <div>
-                          <div className="flex flex-wrap items-baseline gap-2">
-                            <span className="text-heading-sm text-text-primary">
+              <div className="space-y-3">
+                {visibleMessages.map((msg) => {
+                  const canCollapse = visibleMessages.length > 1;
+                  const isCollapsed = canCollapse && collapsedMessageIds.includes(msg.id);
+                  const visibleAttachments = msg.attachments.filter(
+                    (att) => att.disposition !== 'inline',
+                  );
+                  const toggleCollapsed = () => {
+                    if (!canCollapse) return;
+                    setCollapsedMessageIds((prev) =>
+                      prev.includes(msg.id)
+                        ? prev.filter((id) => id !== msg.id)
+                        : [...prev, msg.id],
+                    );
+                  };
+
+                  if (isCollapsed) {
+                    const snippetPreview = msg.bodyText.replace(/\s+/g, ' ').trim();
+                    return (
+                      <article
+                        key={msg.id}
+                        className="rounded-[14px] border border-border-default bg-bg-surface shadow-e1 transition-colors hover:bg-bg-hover/40"
+                      >
+                        <button
+                          type="button"
+                          onClick={toggleCollapsed}
+                          className="flex w-full cursor-pointer items-center justify-between gap-3 px-5 py-3 text-left"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <Avatar name={msg.fromName} size="sm" />
+                            <span className="shrink-0 text-label-md text-text-primary">
                               {msg.fromName}
                             </span>
-                            <span className="text-body-sm text-text-tertiary">
-                              &lt;{msg.fromAddr}&gt;
+                            <span className="truncate text-body-sm text-text-tertiary">
+                              {snippetPreview || '(Mensagem sem conteúdo de texto)'}
                             </span>
                           </div>
-                          <p className="text-body-sm text-text-secondary">
-                            para {msg.to.join(', ')}
-                            {msg.cc.length > 0 ? ` · cc ${msg.cc.join(', ')}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-label-sm text-text-tertiary">
-                        {new Date(msg.receivedAt).toLocaleString('pt-BR', {
-                          day: '2-digit',
-                          month: 'short',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </span>
-                    </header>
+                          <span className="shrink-0 text-label-sm text-text-tertiary">
+                            {new Date(msg.receivedAt).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </button>
+                      </article>
+                    );
+                  }
 
-                    <SanitizedMessageBody
-                      message={msg}
-                      allowExternalImages={settings.loadExternalImages}
-                    />
-
-                    {msg.attachments.length > 0 && (
-                      <div className="mt-5 border-t border-border-subtle pt-4">
-                        <p className="mb-2 text-overline text-text-tertiary">
-                          Anexos ({msg.attachments.length})
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {msg.attachments.map((att) => (
-                            <a
-                              key={att.id}
-                              href={`/api/v1/mail/attachments/${att.id}`}
-                              download={att.filename}
-                              className="inline-flex items-center gap-2.5 rounded-[10px] border border-border-default bg-bg-sunken px-3 py-2 text-body-sm text-text-primary no-underline hover:bg-bg-hover"
-                            >
-                              <Paperclip size={16} className="text-primary-fill" />
-                              <span>{att.filename}</span>
-                              <span className="text-label-sm text-text-tertiary">
-                                {formatBytes(att.sizeBytes)}
+                  return (
+                    <article
+                      key={msg.id}
+                      className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1"
+                    >
+                      <header
+                        onClick={canCollapse ? toggleCollapsed : undefined}
+                        className={`mb-4 flex flex-wrap items-start justify-between gap-3 border-b border-border-subtle pb-4 ${
+                          canCollapse ? 'cursor-pointer' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <Avatar name={msg.fromName} size="lg" />
+                          <div>
+                            <div className="flex flex-wrap items-baseline gap-2">
+                              <span className="text-heading-sm text-text-primary">
+                                {msg.fromName}
                               </span>
-                              <DownloadSimple size={15} className="text-text-secondary" />
-                            </a>
-                          ))}
+                              <span className="text-body-sm text-text-tertiary">
+                                &lt;{msg.fromAddr}&gt;
+                              </span>
+                            </div>
+                            <p className="text-body-sm text-text-secondary">
+                              para {msg.to.join(', ')}
+                              {msg.cc.length > 0 ? ` · cc ${msg.cc.join(', ')}` : ''}
+                            </p>
+                          </div>
                         </div>
-                      </div>
-                    )}
-                  </article>
-                ))}
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-label-sm text-text-tertiary">
+                            {new Date(msg.receivedAt).toLocaleString('pt-BR', {
+                              day: '2-digit',
+                              month: 'short',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                          <IconButton
+                            label="Responder"
+                            size="sm"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openReplyCompose('reply');
+                            }}
+                          >
+                            <ArrowBendUpLeft size={16} />
+                          </IconButton>
+                        </div>
+                      </header>
+
+                      <SanitizedMessageBody
+                        message={msg}
+                        allowExternalImages={settings.loadExternalImages}
+                      />
+
+                      {visibleAttachments.length > 0 && (
+                        <div className="mt-5 border-t border-border-subtle pt-4">
+                          <p className="mb-2 text-overline text-text-tertiary">
+                            Anexos ({visibleAttachments.length})
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {visibleAttachments.map((att) => (
+                              <a
+                                key={att.id}
+                                href={`/api/v1/mail/attachments/${att.id}`}
+                                download={att.filename}
+                                className="inline-flex items-center gap-2.5 rounded-[10px] border border-border-default bg-bg-sunken px-3 py-2 text-body-sm text-text-primary no-underline hover:bg-bg-hover"
+                              >
+                                <Paperclip size={16} className="text-primary-fill" />
+                                <span>{att.filename}</span>
+                                <span className="text-label-sm text-text-tertiary">
+                                  {formatBytes(att.sizeBytes)}
+                                </span>
+                                <DownloadSimple size={15} className="text-text-secondary" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
 
               <div className="flex flex-wrap items-center gap-2.5 pt-2">
