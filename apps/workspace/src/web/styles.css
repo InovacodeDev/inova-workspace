@@ -57,3 +57,28 @@
     color: var(--text-link);
   }
 }
+
+.inova-select-popover[popover] {
+  overflow-y: auto;
+}
+
+@supports (position-area: block-end) and (width: anchor-size(width)) {
+  .inova-select-popover[popover] {
+    inset: auto;
+    margin: 4px 0;
+    width: anchor-size(width);
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+@supports not ((position-area: block-end) and (width: anchor-size(width))) {
+  .inova-select-popover[popover] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}

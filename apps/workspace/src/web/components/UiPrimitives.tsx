@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type {
   ButtonHTMLAttributes,
+  CSSProperties,
   InputHTMLAttributes,
   ReactNode,
   TextareaHTMLAttributes,
@@ -191,6 +192,15 @@ interface SelectFieldProps<T extends string> {
   disabled?: boolean;
 }
 
+function supportsNativeAnchorSelect(): boolean {
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('position-area: block-end') &&
+    CSS.supports('width: anchor-size(width)')
+  );
+}
+
 export function SelectField<T extends string>({
   label,
   value,
@@ -200,12 +210,77 @@ export function SelectField<T extends string>({
   disabled = false,
 }: SelectFieldProps<T>) {
   const [open, setOpen] = useState(false);
+  const [fallbackRect, setFallbackRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLUListElement>(null);
   const labelId = useId();
+  const rawId = useId();
   const listboxId = useId();
+  const anchorName = `--inova-sel-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const supportsAnchor = supportsNativeAnchorSelect();
+  const supportsPopover =
+    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+
+  const updateFallbackPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const estimatedHeight = Math.min(options.length * 36 + 10, 240);
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const openUpwards = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const top = openUpwards
+      ? Math.max(8, rect.top - estimatedHeight - 4)
+      : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 4);
+    setFallbackRect({
+      top,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+      width: rect.width,
+    });
+  }, [options.length]);
+
+  const openMenu = useCallback(() => {
+    if (!supportsAnchor) {
+      updateFallbackPosition();
+    }
+    const popoverEl = popoverRef.current;
+    if (popoverEl && supportsPopover && typeof popoverEl.showPopover === 'function') {
+      if (!popoverEl.matches(':popover-open')) {
+        popoverEl.showPopover();
+      }
+      setOpen(true);
+      return;
+    }
+    setOpen(true);
+  }, [supportsAnchor, supportsPopover, updateFallbackPosition]);
+
+  const closeMenu = useCallback(() => {
+    const popoverEl = popoverRef.current;
+    if (popoverEl && supportsPopover && typeof popoverEl.hidePopover === 'function') {
+      if (popoverEl.matches(':popover-open')) {
+        popoverEl.hidePopover();
+      }
+    }
+    setOpen(false);
+  }, [supportsPopover]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || supportsAnchor) return;
+    const handleReposition = () => updateFallbackPosition();
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
+    };
+  }, [open, supportsAnchor, updateFallbackPosition]);
+
+  useEffect(() => {
+    if (!open || supportsPopover) return;
     const handlePointerDown = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -222,9 +297,23 @@ export function SelectField<T extends string>({
       document.removeEventListener('mousedown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, supportsPopover]);
 
   const currentOption = options.find((opt) => opt.value === value);
+
+  const triggerStyle: CSSProperties = { anchorName };
+
+  const popoverStyle: CSSProperties | undefined = supportsAnchor
+    ? { positionAnchor: anchorName }
+    : fallbackRect
+      ? {
+          position: 'fixed',
+          top: `${fallbackRect.top}px`,
+          left: `${fallbackRect.left}px`,
+          width: `${fallbackRect.width}px`,
+          zIndex: 60,
+        }
+      : undefined;
 
   return (
     <div ref={rootRef} className="relative flex w-full flex-col gap-1.5">
@@ -234,6 +323,7 @@ export function SelectField<T extends string>({
         </span>
       )}
       <button
+        ref={triggerRef}
         type="button"
         role="combobox"
         aria-expanded={open}
@@ -241,12 +331,19 @@ export function SelectField<T extends string>({
         aria-controls={listboxId}
         aria-labelledby={label ? labelId : undefined}
         disabled={disabled}
-        onClick={() => setOpen((prev) => !prev)}
+        style={triggerStyle}
+        onClick={() => {
+          if (open) {
+            closeMenu();
+          } else {
+            openMenu();
+          }
+        }}
         onKeyDown={(event) => {
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             if (!open) {
-              setOpen(true);
+              openMenu();
               return;
             }
             const idx = options.findIndex((item) => item.value === value);
@@ -279,46 +376,59 @@ export function SelectField<T extends string>({
         />
       </button>
 
-      {open && (
-        <ul
-          id={listboxId}
-          role="listbox"
-          className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 max-h-60 overflow-y-auto rounded-[10px] border border-border-default bg-bg-raised p-1 shadow-e3"
-        >
-          {options.map((opt) => {
-            const selected = opt.value === value;
-            return (
-              <li key={opt.value} role="option" aria-selected={selected}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                  className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-body-md transition-colors ${
-                    selected
-                      ? 'bg-bg-selected font-medium text-primary-subtle-text'
-                      : 'text-text-primary hover:bg-bg-hover'
-                  }`}
-                >
-                  <span className="flex min-w-0 items-center gap-2 truncate">
-                    {opt.colorDot && (
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: opt.colorDot }}
-                      />
-                    )}
-                    <span className="truncate">{opt.label}</span>
-                  </span>
-                  {selected && (
-                    <Check size={15} weight="bold" className="shrink-0 text-primary-fill" />
+      <ul
+        ref={popoverRef}
+        id={listboxId}
+        popover={supportsPopover ? 'auto' : undefined}
+        role="listbox"
+        hidden={supportsPopover ? undefined : !open}
+        style={popoverStyle}
+        onToggle={(event) => {
+          const toggleEvent = event as unknown as { newState?: string };
+          if (toggleEvent.newState === 'open') {
+            if (!supportsAnchor) {
+              updateFallbackPosition();
+            }
+            setOpen(true);
+          } else if (toggleEvent.newState === 'closed') {
+            setOpen(false);
+          }
+        }}
+        className="inova-select-popover max-h-60 overflow-y-auto rounded-[10px] border border-border-default bg-bg-raised p-1 shadow-e3"
+      >
+        {options.map((opt) => {
+          const selected = opt.value === value;
+          return (
+            <li key={opt.value} role="option" aria-selected={selected}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  closeMenu();
+                }}
+                className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-body-md transition-colors ${
+                  selected
+                    ? 'bg-bg-selected font-medium text-primary-subtle-text'
+                    : 'text-text-primary hover:bg-bg-hover'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  {opt.colorDot && (
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: opt.colorDot }}
+                    />
                   )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                {selected && (
+                  <Check size={15} weight="bold" className="shrink-0 text-primary-fill" />
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }
