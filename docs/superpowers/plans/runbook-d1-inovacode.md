@@ -6,18 +6,18 @@ CUIDADO: Execute este procedimento em janela de manutenção para evitar novas g
 ## Pré-requisitos
 
 - Instale e autentique o Wrangler CLI na conta Cloudflare alvo.
-- Execute os comandos na raiz do repositório ou no diretório `apps/workspace`.
+- Execute todos os comandos deste runbook dentro do diretório `apps/workspace`.
 - Verifique que as migrações `0000` a `0003` estão em `packages/db/drizzle/migrations`.
 
 ## Passo 1: Exportar o banco remoto atual
 
-Exporte todos os dados e o histórico de migrações do banco `inovamail-db`.
+Exporte todos os dados e o histórico de migrações do banco `inovamail-db` a partir de `apps/workspace`.
 
 ```bash
 wrangler d1 export inovamail-db --remote --output=./backup-inovamail-db.sql
 ```
 
-Confirme que o arquivo `./backup-inovamail-db.sql` existe e possui conteúdo válido.
+Confirme que o arquivo `apps/workspace/backup-inovamail-db.sql` existe e possui conteúdo válido.
 
 ## Passo 2: Criar o banco `inovacode` e atualizar os IDs
 
@@ -92,5 +92,5 @@ Se alguma contagem divergir, não publique os Workers e restaure a referência p
 
 ## Pós-migração e limpeza
 
-ATENÇÃO: Remova `./backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
+ATENÇÃO: Remova `apps/workspace/backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
 Mantenha `inovamail-db` como backup frio por pelo menos sete dias após a publicação.

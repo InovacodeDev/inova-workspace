@@ -66,9 +66,6 @@ export async function ensureProvisionedUser(env: WorkerEnv, identity: AccessIden
     return existing;
   }
 
-  const firstExistingUser = await db.select({ id: users.id }).from(users).limit(1).get();
-  const initialRole: 'admin' | 'member' = firstExistingUser ? 'member' : 'admin';
-
   const userId = crypto.randomUUID();
   const mailboxId = crypto.randomUUID();
   const calendarId = crypto.randomUUID();
@@ -77,8 +74,8 @@ export async function ensureProvisionedUser(env: WorkerEnv, identity: AccessIden
 
   await env.DB.batch([
     env.DB.prepare(
-      'INSERT INTO users (id, email, name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).bind(userId, normalizedEmail, displayName, initialRole, 'active', nowMs),
+      "INSERT INTO users (id, email, name, role, status, created_at) VALUES (?, ?, ?, CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'member' ELSE 'admin' END, ?, ?)",
+    ).bind(userId, normalizedEmail, displayName, 'active', nowMs),
     env.DB.prepare('INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)').bind(
       userId,
       nowMs,
