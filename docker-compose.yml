@@ -60,5 +60,24 @@ services:
       - ./packages/drive/src:/app/packages/drive/src
       - wrangler_state:/app/apps/mail/.wrangler
 
+  inovakanban:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: inovakanban-local
+    command: ['bash', '/app/scripts/docker-kanban-dev.sh']
+    ports:
+      - '8791:8791'
+    environment:
+      LOCAL_DEV_USER_EMAIL: ${LOCAL_DEV_USER_EMAIL:-admin@inovacode.dev}
+    depends_on:
+      - inovamail
+    volumes:
+      - ./apps/kanban/src:/app/apps/kanban/src
+      - ./packages/auth/src:/app/packages/auth/src
+      - ./packages/db/src:/app/packages/db/src
+      - ./packages/db/drizzle:/app/packages/db/drizzle
+      - wrangler_state:/app/apps/mail/.wrangler
+
 volumes:
   wrangler_state:

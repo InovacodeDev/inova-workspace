@@ -334,18 +334,19 @@ void describe('feature flag helpers', async () => {
     });
   });
 
-  await it('includes consolidated migrations 0000 through 0004 with idempotent app_features seeds', () => {
+  await it('includes consolidated migrations 0000 through 0005 with idempotent app_features seeds', () => {
     const migrationsDir = join(import.meta.dirname, '..', 'drizzle', 'migrations');
     const sqlFiles = readdirSync(migrationsDir)
       .filter((name) => name.endsWith('.sql'))
       .sort();
 
-    assert.equal(sqlFiles.length, 5);
+    assert.equal(sqlFiles.length, 6);
     assert.ok(sqlFiles[0]?.startsWith('0000_'));
     assert.ok(sqlFiles[1]?.startsWith('0001_'));
     assert.ok(sqlFiles[2]?.startsWith('0002_'));
     assert.ok(sqlFiles[3]?.startsWith('0003_'));
     assert.ok(sqlFiles[4]?.startsWith('0004_'));
+    assert.ok(sqlFiles[5]?.startsWith('0005_'));
 
     const migration0003 = readFileSync(join(migrationsDir, sqlFiles[3] ?? ''), 'utf8');
     assert.match(migration0003, /CREATE TABLE `audit_logs`/);
@@ -362,5 +363,12 @@ void describe('feature flag helpers', async () => {
     assert.match(migration0004, /CREATE TABLE `doc_page_revisions`/);
     assert.match(migration0004, /INSERT OR IGNORE INTO `app_features`/);
     assert.ok(migration0004.includes(`'docs'`));
+
+    const migration0005 = readFileSync(join(migrationsDir, sqlFiles[5] ?? ''), 'utf8');
+    assert.match(migration0005, /CREATE TABLE `kanban_projects`/);
+    assert.match(migration0005, /CREATE TABLE `kanban_sprints`/);
+    assert.match(migration0005, /CREATE TABLE `kanban_issues`/);
+    assert.match(migration0005, /INSERT OR IGNORE INTO `app_features`/);
+    assert.ok(migration0005.includes(`'kanban'`));
   });
 });

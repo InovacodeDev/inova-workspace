@@ -440,6 +440,7 @@ void describe('workspace worker routes', async () => {
       'dash',
       'docs',
       'drive',
+      'kanban',
       'mail',
       'sso',
     ]);
@@ -458,7 +459,14 @@ void describe('workspace worker routes', async () => {
     );
     assert.equal(updatedRes.status, 200);
     const updatedBody = await updatedRes.json<{ enabledFeatures: string[] }>();
-    assert.deepEqual(updatedBody.enabledFeatures, ['dash', 'docs', 'drive', 'mail', 'sso']);
+    assert.deepEqual(updatedBody.enabledFeatures, [
+      'dash',
+      'docs',
+      'drive',
+      'kanban',
+      'mail',
+      'sso',
+    ]);
   });
 
   await it('records audit_logs for SSO auth events and admin actions without leaking secrets', async () => {

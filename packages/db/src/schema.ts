@@ -675,3 +675,189 @@ export const docPageAttachments = sqliteTable(
   },
   (table) => [index('doc_page_attachments_page_idx').on(table.pageId)],
 );
+
+export const kanbanProjects = sqliteTable('kanban_projects', {
+  id: text('id').primaryKey(),
+  key: text('key').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  icon: text('icon').notNull().default('Kanban'),
+  tone: text('tone', { enum: ['primary', 'secondary', 'accent', 'success', 'warning'] })
+    .notNull()
+    .default('primary'),
+  boardType: text('board_type', { enum: ['scrum', 'kanban'] })
+    .notNull()
+    .default('scrum'),
+  issueCounter: integer('issue_counter').notNull().default(0),
+  leadUserId: text('lead_user_id')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  archivedAt: integer('archived_at', { mode: 'timestamp_ms' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const kanbanProjectMembers = sqliteTable(
+  'kanban_project_members',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['lead', 'member', 'viewer'] })
+      .notNull()
+      .default('member'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('kanban_project_members_unique_idx').on(table.projectId, table.userId),
+    index('kanban_project_members_user_idx').on(table.userId),
+  ],
+);
+
+export const kanbanColumns = sqliteTable(
+  'kanban_columns',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    statusKey: text('status_key', {
+      enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'],
+    }).notNull(),
+    name: text('name').notNull(),
+    tone: text('tone', {
+      enum: ['secondary', 'primary', 'accent', 'warning', 'success', 'danger'],
+    })
+      .notNull()
+      .default('secondary'),
+    wipLimit: integer('wip_limit'),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('kanban_columns_project_status_idx').on(table.projectId, table.statusKey),
+    index('kanban_columns_project_pos_idx').on(table.projectId, table.position),
+  ],
+);
+
+export const kanbanSprints = sqliteTable(
+  'kanban_sprints',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    goal: text('goal').notNull().default(''),
+    status: text('status', { enum: ['planned', 'active', 'completed'] })
+      .notNull()
+      .default('planned'),
+    startsAt: integer('starts_at', { mode: 'timestamp_ms' }),
+    endsAt: integer('ends_at', { mode: 'timestamp_ms' }),
+    completedAt: integer('completed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('kanban_sprints_project_status_idx').on(table.projectId, table.status)],
+);
+
+export const kanbanIssues = sqliteTable(
+  'kanban_issues',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    sprintId: text('sprint_id').references(() => kanbanSprints.id, { onDelete: 'set null' }),
+    parentId: text('parent_id').references((): AnySQLiteColumn => kanbanIssues.id, {
+      onDelete: 'set null',
+    }),
+    issueNumber: integer('issue_number').notNull(),
+    issueKey: text('issue_key').notNull().unique(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    type: text('type', { enum: ['epic', 'story', 'task', 'bug', 'subtask'] })
+      .notNull()
+      .default('task'),
+    status: text('status', {
+      enum: ['backlog', 'todo', 'in_progress', 'in_review', 'done', 'cancelled'],
+    })
+      .notNull()
+      .default('todo'),
+    priority: text('priority', { enum: ['lowest', 'low', 'medium', 'high', 'critical'] })
+      .notNull()
+      .default('medium'),
+    storyPoints: integer('story_points'),
+    assigneeId: text('assignee_id').references(() => users.id, { onDelete: 'set null' }),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    labelsJson: text('labels_json').notNull().default('[]'),
+    dueDate: integer('due_date', { mode: 'timestamp_ms' }),
+    position: integer('position').notNull().default(0),
+    resolvedAt: integer('resolved_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('kanban_issues_project_num_idx').on(table.projectId, table.issueNumber),
+    index('kanban_issues_project_status_idx').on(table.projectId, table.status, table.position),
+    index('kanban_issues_sprint_idx').on(table.sprintId),
+    index('kanban_issues_assignee_idx').on(table.assigneeId),
+  ],
+);
+
+export const kanbanIssueComments = sqliteTable(
+  'kanban_issue_comments',
+  {
+    id: text('id').primaryKey(),
+    issueId: text('issue_id')
+      .notNull()
+      .references(() => kanbanIssues.id, { onDelete: 'cascade' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('kanban_issue_comments_issue_idx').on(table.issueId, table.createdAt)],
+);
+
+export const kanbanIssueActivities = sqliteTable(
+  'kanban_issue_activities',
+  {
+    id: text('id').primaryKey(),
+    issueId: text('issue_id')
+      .notNull()
+      .references(() => kanbanIssues.id, { onDelete: 'cascade' }),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    field: text('field').notNull(),
+    fromValue: text('from_value'),
+    toValue: text('to_value'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('kanban_issue_activities_issue_idx').on(table.issueId, table.createdAt)],
+);
