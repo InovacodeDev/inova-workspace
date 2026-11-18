@@ -63,6 +63,7 @@ Consulte os guias abaixo para provisionamento, migrações e publicação:
 - `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
 - `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaFlow (`apps/kanban`).
 - `docs/superpowers/plans/runbook-mcp-ai-connectors.md` — configuração e conexão do servidor MCP, conectores de IA e vínculo GitHub no InovaFlow.
+- `docs/superpowers/plans/runbook-github-integration.md` — configuração de conexões GitHub, vínculo de repositórios e sincronização de Issues e PRs no InovaFlow.
 
 ```bash
 pnpm exec wrangler d1 create inovacode
