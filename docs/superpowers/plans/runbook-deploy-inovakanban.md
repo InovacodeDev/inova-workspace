@@ -14,7 +14,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 
 - Instale `Node.js 22+` e `pnpm 10+` no ambiente local.
 - Autentique a CLI do Wrangler com `pnpm exec wrangler login`.
-- Confirme a existência do banco D1 `inovacode` com `database_id` `8e2a33e9-c27c-4f83-90ca-efa0e0037353`.
+- Confirme a existência do banco D1 `inovacode` com `database_id` `aacb26a0-d87f-4fb2-894a-b22bde2da141`.
 - Confirme a existência do bucket R2 `inovamail-storage`.
 - Confirme o acesso ao painel Cloudflare Zero Trust do time `inovacode-dev`.
 - Confirme que os Workers `inovamail` e `inovadash` operam no mesmo banco D1.
@@ -43,7 +43,7 @@ Abra `apps/kanban/wrangler.jsonc` para leitura. Confirme os valores esperados na
 | `name`                           | `inovakanban`                                |
 | `d1_databases[0].binding`        | `DB`                                         |
 | `d1_databases[0].database_name`  | `inovacode`                                  |
-| `d1_databases[0].database_id`    | `8e2a33e9-c27c-4f83-90ca-efa0e0037353`       |
+| `d1_databases[0].database_id`    | `aacb26a0-d87f-4fb2-894a-b22bde2da141`       |
 | `d1_databases[0].migrations_dir` | `../../packages/db/drizzle/migrations`       |
 | `r2_buckets[0].binding`          | `BUCKET`                                     |
 | `r2_buckets[0].bucket_name`      | `inovamail-storage`                          |
@@ -71,7 +71,7 @@ Verifique as tabelas `kanban_*` criadas e o registro `kanban` em `app_features`.
 
 ```bash
 pnpm --filter @inovamail/kanban exec wrangler d1 execute inovacode --remote --command "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'kanban_%' ORDER BY name;"
-pnpm --filter @inovamail/kanban exec wrangler d1 execute inovacode --remote --command "SELECT key, enabled FROM app_features WHERE key = 'kanban';"
+pnpm --filter @inovamail/kanban exec wrangler d1 execute inovacode --remote --command "SELECT key, enabled_globally FROM app_features WHERE key = 'kanban';"
 ```
 
 Confirme a presença das sete tabelas abaixo no resultado:

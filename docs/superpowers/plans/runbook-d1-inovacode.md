@@ -9,15 +9,18 @@ CUIDADO: Execute este procedimento em janela de manutenção para evitar novas g
 - Execute os comandos `wrangler` dos Passos 1 a 5 dentro do diretório `apps/mail`.
 - Verifique que as migrações `0000` a `0003` estão em `packages/db/drizzle/migrations`.
 
-## Passo 1: Exportar o banco remoto atual
+## Passo 1: Exportar o schema e os dados do banco remoto atual
 
-Exporte todos os dados e o histórico de migrações do banco `inovamail-db` a partir de `apps/mail`.
+Exporte o schema e os dados em três ondas topológicas a partir de `apps/mail`. Esse formato evita erros de chave estrangeira na importação remota.
 
 ```bash
-wrangler d1 export inovamail-db --remote --output=./backup-inovamail-db.sql
+wrangler d1 export inovamail-db --remote --no-data -y --output=./schema-inovamail-db.sql
+wrangler d1 export inovamail-db --remote --no-schema -y --table=d1_migrations --table=users --table=mailboxes --table=oidc_signing_keys --table=app_features --output=./wave1.sql
+wrangler d1 export inovamail-db --remote --no-schema -y --table=mailbox_members --table=threads --table=user_settings --table=calendars --table=activation_tokens --table=auth_challenges --table=oidc_clients --table=passkeys --table=sso_sessions --output=./wave2.sql
+wrangler d1 export inovamail-db --remote --no-schema -y --table=messages --table=oidc_auth_codes --table=oidc_access_tokens --output=./wave3.sql
 ```
 
-Confirme que o arquivo `apps/mail/backup-inovamail-db.sql` existe e possui conteúdo válido.
+Confirme que os quatro arquivos SQL existem em `apps/mail`. Se outras tabelas tiverem dados, adicione `--table=<tabela>` na onda posterior às tabelas pai.
 
 ## Passo 2: Criar o banco `inovacode` e atualizar os IDs
 
@@ -27,28 +30,33 @@ Crie o novo banco Cloudflare D1 chamado `inovacode`.
 wrangler d1 create inovacode
 ```
 
-Anote o valor de `database_id` retornado pelo comando.
+Anote o valor de `database_id` retornado pelo comando (neste ambiente: `aacb26a0-d87f-4fb2-894a-b22bde2da141`).
 
-Atualize o campo `"database_id"` nos dois arquivos abaixo antes de publicar os Workers:
+Atualize o campo `"database_id"` nos quatro arquivos abaixo antes de publicar os Workers:
 
 - `apps/mail/wrangler.jsonc`
 - `apps/admin/wrangler.jsonc`
+- `apps/docs/wrangler.jsonc`
+- `apps/kanban/wrangler.jsonc`
 
-Mantenha os campos abaixo inalterados nos dois arquivos:
+Mantenha os campos abaixo inalterados nos quatro arquivos:
 
 - `"binding": "DB"`
 - `"database_name": "inovacode"`
 - `"migrations_dir": "../../packages/db/drizzle/migrations"`
 
-## Passo 3: Importar os dados no banco `inovacode`
+## Passo 3: Importar schema e dados no banco `inovacode`
 
-Importe o arquivo exportado no novo banco remoto `inovacode`.
+Importe o schema primeiro e execute as três ondas de dados em ordem sequencial.
 
 ```bash
-wrangler d1 execute inovacode --remote --file=./backup-inovamail-db.sql
+wrangler d1 execute inovacode --remote -y --file=./schema-inovamail-db.sql
+wrangler d1 execute inovacode --remote -y --file=./wave1.sql
+wrangler d1 execute inovacode --remote -y --file=./wave2.sql
+wrangler d1 execute inovacode --remote -y --file=./wave3.sql
 ```
 
-Se o comando retornar erro de execução SQL, interrompa o procedimento e corrija antes de continuar.
+Se algum comando retornar erro de execução SQL, interrompa o procedimento e corrija antes de continuar.
 
 ## Passo 4: Aplicar as migrações Drizzle pendentes
 
@@ -60,7 +68,7 @@ wrangler d1 migrations apply inovacode --remote
 
 Execute este comando em `apps/mail` para usar `"migrations_dir": "../../packages/db/drizzle/migrations"`.
 
-Confirme que a migração `0003` foi aplicada sem erros.
+Confirme que as migrações `0000` a `0005` foram aplicadas sem erros.
 
 ## Passo 5: Conferir integridade das tabelas antes do deploy
 
@@ -72,12 +80,12 @@ Compare a contagem de registros entre `inovamail-db` e `inovacode` para todas as
 - `oidc_clients`
 - `passkeys`
 
-Execute a consulta abaixo nos dois bancos:
+Execute a consulta escalar abaixo nos dois bancos para evitar o limite de termos compostos do SQLite:
 
 ```bash
-wrangler d1 execute inovamail-db --remote --command="SELECT 'users' AS tbl, COUNT(*) AS total FROM users UNION ALL SELECT 'mailboxes', COUNT(*) FROM mailboxes UNION ALL SELECT 'messages', COUNT(*) FROM messages UNION ALL SELECT 'oidc_clients', COUNT(*) FROM oidc_clients UNION ALL SELECT 'passkeys', COUNT(*) FROM passkeys;"
+wrangler d1 execute inovamail-db --remote --command="SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM mailboxes) AS mailboxes, (SELECT COUNT(*) FROM messages) AS messages, (SELECT COUNT(*) FROM oidc_clients) AS oidc_clients, (SELECT COUNT(*) FROM passkeys) AS passkeys, (SELECT COUNT(*) FROM d1_migrations) AS d1_migrations;"
 
-wrangler d1 execute inovacode --remote --command="SELECT 'users' AS tbl, COUNT(*) AS total FROM users UNION ALL SELECT 'mailboxes', COUNT(*) FROM mailboxes UNION ALL SELECT 'messages', COUNT(*) FROM messages UNION ALL SELECT 'oidc_clients', COUNT(*) FROM oidc_clients UNION ALL SELECT 'passkeys', COUNT(*) FROM passkeys;"
+wrangler d1 execute inovacode --remote --command="SELECT (SELECT COUNT(*) FROM users) AS users, (SELECT COUNT(*) FROM mailboxes) AS mailboxes, (SELECT COUNT(*) FROM messages) AS messages, (SELECT COUNT(*) FROM oidc_clients) AS oidc_clients, (SELECT COUNT(*) FROM passkeys) AS passkeys, (SELECT COUNT(*) FROM d1_migrations) AS d1_migrations;"
 ```
 
 Verifique também o seed de `app_features` em `inovacode`:
@@ -86,7 +94,7 @@ Verifique também o seed de `app_features` em `inovacode`:
 wrangler d1 execute inovacode --remote --command="SELECT key, enabled_globally FROM app_features ORDER BY key;"
 ```
 
-Se todas as contagens forem iguais e `app_features` listar os cinco módulos, publique ambos os Workers (`apps/mail` e `apps/admin`).
+Se todas as contagens forem iguais e `app_features` listar os sete módulos, publique ambos os Workers (`apps/mail` e `apps/admin`).
 
 Se alguma contagem divergir, não publique os Workers e restaure a referência para `inovamail-db`.
 
@@ -164,5 +172,5 @@ Confirme todos os itens abaixo após publicar os dois Workers:
 
 ## Pós-migração e limpeza
 
-ATENÇÃO: Remova `apps/mail/backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
+ATENÇÃO: Remova `apps/mail/schema-inovamail-db.sql` e `apps/mail/wave*.sql` da máquina local após validar produção para evitar exposição de dados.
 Mantenha `inovamail-db` como backup frio por pelo menos sete dias após a publicação.

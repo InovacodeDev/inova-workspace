@@ -18,7 +18,7 @@
     {
       "binding": "DB",
       "database_name": "inovacode",
-      "database_id": "8e2a33e9-c27c-4f83-90ca-efa0e0037353",
+      "database_id": "aacb26a0-d87f-4fb2-894a-b22bde2da141",
       "migrations_dir": "../../packages/db/drizzle/migrations",
     },
   ],
