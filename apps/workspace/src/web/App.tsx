@@ -197,6 +197,10 @@ export function App() {
     );
   }
 
+  const calendarEnabled = bootstrap.enabledFeatures
+    ? bootstrap.enabledFeatures.includes('calendar')
+    : true;
+
   return (
     <>
       <AppShell
@@ -207,6 +211,7 @@ export function App() {
           }
           setActiveSection(section);
         }}
+        calendarEnabled={calendarEnabled}
         user={bootstrap.user}
         unreadCount={unreadCount}
         themePreference={themePreference}
@@ -222,6 +227,7 @@ export function App() {
           setComposeToAddress(email);
         }}
         onSelectSearchEvent={(startsAt) => {
+          if (!calendarEnabled) return;
           setActiveSection('calendar');
           setCalendarFocusDate(startsAt);
         }}
@@ -245,7 +251,7 @@ export function App() {
           />
         )}
 
-        {activeSection === 'calendar' && (
+        {activeSection === 'calendar' && calendarEnabled && (
           <CalendarView
             settings={bootstrap.settings}
             focusDateIso={calendarFocusDate}

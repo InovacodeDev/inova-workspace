@@ -10,10 +10,11 @@ import {
   mailboxes,
   oidcClients,
   passkeys,
+  recordAuditLog,
   userSettings,
   users,
 } from '@inovamail/db';
-import { ensureProvisionedUser } from './provisioning.ts';
+import { ensureProvisionedUser, getRequestAuditContext } from './provisioning.ts';
 import type { HonoAppContext } from './types.ts';
 
 const createUserSchema = z.object({
@@ -147,6 +148,21 @@ export function createAdminRoutes() {
       createdAt: now,
     });
 
+    const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+    await recordAuditLog(db, {
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.user.created',
+      targetType: 'user',
+      targetId: userId,
+      status: 'success',
+      metadata: {
+        email,
+        role: parsed.data.role,
+      },
+      ...getRequestAuditContext(c.req.raw.headers),
+    });
+
     const origin = new URL(c.req.url).origin;
     const activationUrl = `${origin}/activate?token=${encodeURIComponent(rawToken)}`;
 
@@ -192,6 +208,21 @@ export function createAdminRoutes() {
       expiresAt,
     });
 
+    const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+    await recordAuditLog(db, {
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.user.updated',
+      targetType: 'user',
+      targetId: userId,
+      status: 'success',
+      metadata: {
+        operation: 'regenerate_activation_token',
+        targetEmail: target.email,
+      },
+      ...getRequestAuditContext(c.req.raw.headers),
+    });
+
     const origin = new URL(c.req.url).origin;
     return c.json({
       token: rawToken,
@@ -220,6 +251,20 @@ export function createAdminRoutes() {
 
     if (Object.keys(updates).length > 0) {
       await db.update(users).set(updates).where(eq(users.id, userId));
+      const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+      await recordAuditLog(db, {
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        action: 'admin.user.updated',
+        targetType: 'user',
+        targetId: userId,
+        status: 'success',
+        metadata: {
+          targetEmail: existing.email,
+          changes: updates,
+        },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
     }
 
     return c.json({ ok: true });
@@ -265,6 +310,20 @@ export function createAdminRoutes() {
       createdAt: now,
     });
 
+    await recordAuditLog(db, {
+      actorUserId: actor.id,
+      actorEmail: actor.email,
+      action: 'admin.oidc_client.created',
+      targetType: 'oidc_client',
+      targetId: clientId,
+      status: 'success',
+      metadata: {
+        name: parsed.data.name.trim(),
+        redirectUrisCount: parsed.data.redirectUris.length,
+      },
+      ...getRequestAuditContext(c.req.raw.headers),
+    });
+
     return c.json(
       {
         client: {
@@ -282,7 +341,28 @@ export function createAdminRoutes() {
   admin.delete('/admin/oidc-clients/:id', async (c) => {
     const clientId = c.req.param('id');
     const db = createDb(c.env.DB);
+    const existing = await db
+      .select({ id: oidcClients.id, name: oidcClients.name })
+      .from(oidcClients)
+      .where(eq(oidcClients.id, clientId))
+      .get();
+
     await db.delete(oidcClients).where(eq(oidcClients.id, clientId));
+
+    if (existing) {
+      const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+      await recordAuditLog(db, {
+        actorUserId: actor.id,
+        actorEmail: actor.email,
+        action: 'admin.oidc_client.deleted',
+        targetType: 'oidc_client',
+        targetId: clientId,
+        status: 'success',
+        metadata: { name: existing.name },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
+    }
+
     return c.json({ ok: true });
   });
 

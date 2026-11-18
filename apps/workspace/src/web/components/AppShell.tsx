@@ -20,6 +20,7 @@ import type { NavSection, SearchResults, ThemePreference, WorkspaceUser } from '
 interface AppShellProps {
   activeSection: NavSection;
   onSelectSection: (section: NavSection) => void;
+  calendarEnabled?: boolean;
   user: WorkspaceUser;
   unreadCount: number;
   themePreference: ThemePreference;
@@ -46,6 +47,7 @@ const SHORTCUTS: Array<{ keys: string; description: string }> = [
 export function AppShell({
   activeSection,
   onSelectSection,
+  calendarEnabled = true,
   user,
   unreadCount,
   themePreference,
@@ -160,18 +162,23 @@ export function AppShell({
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => onSelectSection('calendar')}
-              className={`flex w-14 cursor-pointer flex-col items-center gap-1 rounded-[10px] py-2 transition-colors ${
-                activeSection === 'calendar'
-                  ? 'bg-primary-subtle text-primary-subtle-text'
-                  : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
-              }`}
-            >
-              <CalendarBlank size={22} weight={activeSection === 'calendar' ? 'fill' : 'regular'} />
-              <span className="text-[11px] font-medium leading-none">Agenda</span>
-            </button>
+            {calendarEnabled && (
+              <button
+                type="button"
+                onClick={() => onSelectSection('calendar')}
+                className={`flex w-14 cursor-pointer flex-col items-center gap-1 rounded-[10px] py-2 transition-colors ${
+                  activeSection === 'calendar'
+                    ? 'bg-primary-subtle text-primary-subtle-text'
+                    : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary'
+                }`}
+              >
+                <CalendarBlank
+                  size={22}
+                  weight={activeSection === 'calendar' ? 'fill' : 'regular'}
+                />
+                <span className="text-[11px] font-medium leading-none">Agenda</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -226,16 +233,18 @@ export function AppShell({
                 >
                   Abrir Caixa de entrada
                 </Button>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  onClick={() => {
-                    setNotificationsOpen(false);
-                    onSelectSection('calendar');
-                  }}
-                >
-                  Ver Agenda
-                </Button>
+                {calendarEnabled && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setNotificationsOpen(false);
+                      onSelectSection('calendar');
+                    }}
+                  >
+                    Ver Agenda
+                  </Button>
+                )}
               </div>
             </div>
           )}

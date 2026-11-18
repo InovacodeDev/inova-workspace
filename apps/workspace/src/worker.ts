@@ -4,6 +4,7 @@ import { AccessAuthError, extractAccessToken, verifyAccessToken } from '@inovama
 import {
   attachments,
   createDb,
+  listEffectiveFeaturesForUser,
   mailboxMembers,
   mailboxes,
   messages,
@@ -106,12 +107,17 @@ function createApp(options: AppOptions = {}) {
       .where(eq(userSettings.userId, user.id))
       .get();
     const storage = await getUserStorageSummary(c.env, user.id);
+    const effectiveFeatures = await listEffectiveFeaturesForUser(db, user.id);
+    const enabledFeatures = effectiveFeatures
+      .filter((item) => item.enabled)
+      .map((item) => item.key);
 
     return c.json({
       user: serializePublicUser(user),
       settings,
       mailboxes: memberships,
       storage,
+      enabledFeatures,
       domain: c.env.ALLOWED_EMAIL_DOMAIN,
       teamDomain: c.env.CF_TEAM_DOMAIN,
       localDev,

@@ -17,6 +17,18 @@ export function serializePublicUser(user: typeof users.$inferSelect) {
   };
 }
 
+export function getRequestAuditContext(headers: Headers): {
+  ipAddress: string | null;
+  userAgent: string | null;
+} {
+  const cfIp = headers.get('cf-connecting-ip');
+  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+  return {
+    ipAddress: cfIp ?? forwarded,
+    userAgent: headers.get('user-agent'),
+  };
+}
+
 export function isLocalDevRequest(env: WorkerEnv, requestUrl: string): boolean {
   const host = new URL(requestUrl).hostname;
   const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';

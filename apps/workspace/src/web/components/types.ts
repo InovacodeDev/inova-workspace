@@ -35,26 +35,6 @@ export interface PasskeyItem {
   createdAt: string;
 }
 
-export interface AdminUserItem {
-  id: string;
-  email: string;
-  name: string;
-  recoveryEmail: string | null;
-  role: 'admin' | 'member';
-  status: 'pending' | 'active' | 'disabled';
-  hasPassword: boolean;
-  passkeyCount: number;
-  activatedAt: string | null;
-  createdAt: string;
-}
-
-export interface OidcClientItem {
-  id: string;
-  name: string;
-  redirectUris: string[];
-  createdAt: string;
-}
-
 export interface UserSettingsData {
   userId: string;
   theme: ThemePreference;
@@ -211,6 +191,7 @@ export interface WorkspaceBootstrap {
   user: WorkspaceUser;
   settings: UserSettingsData;
   storage: StorageSummary;
+  enabledFeatures?: string[];
   domain: string;
   teamDomain: string;
   localDev: boolean;

@@ -26,10 +26,11 @@ import {
   oidcClients,
   oidcSigningKeys,
   passkeys,
+  recordAuditLog,
   ssoSessions,
   users,
 } from '@inovamail/db';
-import { ensureProvisionedUser } from './provisioning.ts';
+import { ensureProvisionedUser, getRequestAuditContext } from './provisioning.ts';
 import type { HonoAppContext, WorkerEnv } from './types.ts';
 
 const SSO_SESSION_COOKIE = 'inova_sso_session';
@@ -186,6 +187,7 @@ async function completeRegistrationForUser(options: {
   env: WorkerEnv;
   user: typeof users.$inferSelect;
   requestUrl: string;
+  headers?: Headers;
   challengeId: string | undefined;
   credential: RegistrationResponseJSON;
   name?: string;
@@ -249,6 +251,21 @@ async function completeRegistrationForUser(options: {
     createdAt: now,
   });
 
+  await recordAuditLog(db, {
+    actorUserId: options.user.id,
+    actorEmail: options.user.email,
+    action: 'security.passkey.registered',
+    targetType: 'passkey',
+    targetId: verified.credentialId,
+    status: 'success',
+    metadata: {
+      name: label,
+      deviceType: verified.deviceType,
+      backedUp: verified.backedUp,
+    },
+    ...(options.headers ? getRequestAuditContext(options.headers) : {}),
+  });
+
   return {
     ok: true as const,
     passkey: {
@@ -309,6 +326,17 @@ export function createSecurityRoutes() {
       })
       .where(eq(users.id, user.id));
 
+    await recordAuditLog(db, {
+      actorUserId: user.id,
+      actorEmail: user.email,
+      action: 'security.password.updated',
+      targetType: 'user',
+      targetId: user.id,
+      status: 'success',
+      metadata: { hadPreviousPassword: Boolean(user.passwordHash) },
+      ...getRequestAuditContext(c.req.raw.headers),
+    });
+
     return c.json({ ok: true });
   });
 
@@ -351,6 +379,7 @@ export function createSecurityRoutes() {
       env: c.env,
       user,
       requestUrl: c.req.url,
+      headers: c.req.raw.headers,
       challengeId,
       credential: parsed.data.credential,
       name: parsed.data.name,
@@ -382,10 +411,28 @@ export function createSecurityRoutes() {
   security.delete('/security/passkeys/:id', async (c) => {
     const identity = c.get('identity');
     const user = await ensureProvisionedUser(c.env, identity);
+    const passkeyId = c.req.param('id');
     const db = createDb(c.env.DB);
-    await db
-      .delete(passkeys)
-      .where(and(eq(passkeys.id, c.req.param('id')), eq(passkeys.userId, user.id)));
+    const existing = await db
+      .select({ id: passkeys.id, name: passkeys.name })
+      .from(passkeys)
+      .where(and(eq(passkeys.id, passkeyId), eq(passkeys.userId, user.id)))
+      .get();
+
+    await db.delete(passkeys).where(and(eq(passkeys.id, passkeyId), eq(passkeys.userId, user.id)));
+
+    if (existing) {
+      await recordAuditLog(db, {
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'security.passkey.deleted',
+        targetType: 'passkey',
+        targetId: existing.id,
+        status: 'success',
+        metadata: { name: existing.name },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
+    }
 
     return c.json({ ok: true });
   });
@@ -454,6 +501,20 @@ export function createPublicAuthRoutes() {
       .get();
 
     if (!record || record.usedAt || record.expiresAt.getTime() <= Date.now()) {
+      const reason = !record
+        ? 'token_not_found'
+        : record.usedAt
+          ? 'token_already_used'
+          : 'token_expired';
+      await recordAuditLog(db, {
+        actorUserId: record?.userId ?? null,
+        action: 'sso.activation.failed',
+        targetType: 'activation_token',
+        targetId: record?.id ?? null,
+        status: 'failure',
+        metadata: { reason },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
       return c.json({ error: 'Token de ativação inválido ou expirado.' }, 410);
     }
 
@@ -487,6 +548,17 @@ export function createPublicAuthRoutes() {
     });
 
     const activatedUser = await db.select().from(users).where(eq(users.id, record.userId)).get();
+    await recordAuditLog(db, {
+      actorUserId: record.userId,
+      actorEmail: activatedUser?.email ?? null,
+      action: 'sso.activation.complete',
+      targetType: 'user',
+      targetId: record.userId,
+      status: 'success',
+      metadata: { activationTokenId: record.id },
+      ...getRequestAuditContext(c.req.raw.headers),
+    });
+
     return c.json({
       ok: true,
       user: activatedUser
@@ -533,6 +605,7 @@ export function createPublicAuthRoutes() {
       env: c.env,
       user,
       requestUrl: c.req.url,
+      headers: c.req.raw.headers,
       challengeId,
       credential: parsed.data.credential,
       name: parsed.data.name,
@@ -562,19 +635,41 @@ export function createPublicAuthRoutes() {
       return c.json({ error: 'Informe e-mail e senha.' }, 400);
     }
 
+    const normalizedEmail = parsed.data.email.trim().toLowerCase();
     const db = createDb(c.env.DB);
-    const user = await db
-      .select()
-      .from(users)
-      .where(eq(users.email, parsed.data.email.trim().toLowerCase()))
-      .get();
+    const user = await db.select().from(users).where(eq(users.email, normalizedEmail)).get();
 
     if (!user || !user.passwordHash || user.status !== 'active') {
+      const reason = !user
+        ? 'user_not_found'
+        : user.status !== 'active'
+          ? 'account_not_active'
+          : 'password_not_configured';
+      await recordAuditLog(db, {
+        actorUserId: user?.id ?? null,
+        actorEmail: normalizedEmail,
+        action: 'sso.login.password',
+        targetType: 'user',
+        targetId: user?.id ?? null,
+        status: 'failure',
+        metadata: { reason },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
       return c.json({ error: 'E-mail ou senha inválidos, ou conta ainda não ativada.' }, 401);
     }
 
     const valid = await verifyPassword(parsed.data.password, user.passwordHash);
     if (!valid) {
+      await recordAuditLog(db, {
+        actorUserId: user.id,
+        actorEmail: user.email,
+        action: 'sso.login.password',
+        targetType: 'user',
+        targetId: user.id,
+        status: 'failure',
+        metadata: { reason: 'invalid_password' },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
       return c.json({ error: 'E-mail ou senha inválidos.' }, 401);
     }
 
@@ -589,6 +684,17 @@ export function createPublicAuthRoutes() {
       secure: isHttpsRequest(c.req.url),
       path: '/',
       maxAge: 7 * 86_400,
+    });
+
+    await recordAuditLog(db, {
+      actorUserId: user.id,
+      actorEmail: user.email,
+      action: 'sso.login.password',
+      targetType: 'user',
+      targetId: user.id,
+      status: 'success',
+      metadata: { method: 'password' },
+      ...getRequestAuditContext(c.req.raw.headers),
     });
 
     return c.json({
@@ -634,13 +740,23 @@ export function createPublicAuthRoutes() {
       return c.json({ error: 'Resposta WebAuthn inválida.' }, 400);
     }
 
+    const db = createDb(c.env.DB);
+    const auditCtx = getRequestAuditContext(c.req.raw.headers);
+    const passkeyId = parsed.data.credential.id;
     const challengeId = getCookie(c, WEBAUTHN_AUTH_COOKIE);
     deleteCookie(c, WEBAUTHN_AUTH_COOKIE, { path: '/' });
     if (!challengeId) {
+      await recordAuditLog(db, {
+        action: 'sso.login.passkey',
+        targetType: 'passkey',
+        targetId: passkeyId,
+        status: 'failure',
+        metadata: { reason: 'missing_challenge' },
+        ...auditCtx,
+      });
       return c.json({ error: 'Desafio de login ausente ou expirado.' }, 400);
     }
 
-    const db = createDb(c.env.DB);
     const challengeRow = await db
       .select()
       .from(authChallenges)
@@ -649,6 +765,14 @@ export function createPublicAuthRoutes() {
     await db.delete(authChallenges).where(eq(authChallenges.id, challengeId));
 
     if (!challengeRow || challengeRow.expiresAt.getTime() <= Date.now()) {
+      await recordAuditLog(db, {
+        action: 'sso.login.passkey',
+        targetType: 'passkey',
+        targetId: passkeyId,
+        status: 'failure',
+        metadata: { reason: !challengeRow ? 'challenge_not_found' : 'challenge_expired' },
+        ...auditCtx,
+      });
       return c.json({ error: 'Desafio de login expirado.' }, 400);
     }
 
@@ -659,16 +783,34 @@ export function createPublicAuthRoutes() {
       })
       .from(passkeys)
       .innerJoin(users, eq(passkeys.userId, users.id))
-      .where(eq(passkeys.id, parsed.data.credential.id))
+      .where(eq(passkeys.id, passkeyId))
       .get();
 
     if (!credRow) {
+      await recordAuditLog(db, {
+        action: 'sso.login.passkey',
+        targetType: 'passkey',
+        targetId: passkeyId,
+        status: 'failure',
+        metadata: { reason: 'credential_not_found' },
+        ...auditCtx,
+      });
       return c.json(
         { error: 'Chave de acesso não encontrada.', code: 'credential_not_found' },
         404,
       );
     }
     if (credRow.user.status !== 'active') {
+      await recordAuditLog(db, {
+        actorUserId: credRow.user.id,
+        actorEmail: credRow.user.email,
+        action: 'sso.login.passkey',
+        targetType: 'passkey',
+        targetId: credRow.passkey.id,
+        status: 'failure',
+        metadata: { reason: 'account_not_active' },
+        ...auditCtx,
+      });
       return c.json({ error: 'Conta desativada ou pendente de ativação.' }, 403);
     }
 
@@ -689,6 +831,16 @@ export function createPublicAuthRoutes() {
     });
 
     if (!verification.verified) {
+      await recordAuditLog(db, {
+        actorUserId: credRow.user.id,
+        actorEmail: credRow.user.email,
+        action: 'sso.login.passkey',
+        targetType: 'passkey',
+        targetId: credRow.passkey.id,
+        status: 'failure',
+        metadata: { reason: 'verification_failed' },
+        ...auditCtx,
+      });
       return c.json({ error: 'Falha ao verificar assinatura da chave de acesso.' }, 401);
     }
 
@@ -711,6 +863,17 @@ export function createPublicAuthRoutes() {
       secure: isHttpsRequest(c.req.url),
       path: '/',
       maxAge: 7 * 86_400,
+    });
+
+    await recordAuditLog(db, {
+      actorUserId: credRow.user.id,
+      actorEmail: credRow.user.email,
+      action: 'sso.login.passkey',
+      targetType: 'passkey',
+      targetId: credRow.passkey.id,
+      status: 'success',
+      metadata: { method: 'passkey', passkeyName: credRow.passkey.name },
+      ...auditCtx,
     });
 
     return c.json({
@@ -921,6 +1084,21 @@ export function createOidcProviderRoutes() {
       clientId: client.id,
       scope: authCode.scope,
       expiresAt: new Date(Date.now() + 3600_000),
+    });
+
+    await recordAuditLog(db, {
+      actorUserId: user.id,
+      actorEmail: user.email,
+      action: 'oidc.token.issued',
+      targetType: 'oidc_client',
+      targetId: client.id,
+      status: 'success',
+      metadata: {
+        clientId: client.id,
+        clientName: client.name,
+        scope: authCode.scope,
+      },
+      ...getRequestAuditContext(c.req.raw.headers),
     });
 
     return c.json({

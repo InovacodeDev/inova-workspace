@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowSquareOut,
   At,
   Bell,
   CalendarBlank,
@@ -18,7 +19,7 @@ import {
   UsersThree,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
-import { AdminSsoPanel, SecurityCredentialsPanel } from './SecurityAndAdminPanels';
+import { SecurityCredentialsPanel } from './SecurityAndAdminPanels';
 import { applyThemePreference, formatBytes } from './theme';
 import { Avatar, Button, SelectField, Switch, TextAreaField, TextField } from './UiPrimitives';
 import type {
@@ -772,7 +773,45 @@ export function SettingsView({
           )}
 
           {activeTab === 'admin' && user.role === 'admin' && (
-            <AdminSsoPanel domain={domain} teamDomain={teamDomain} onShowToast={onShowToast} />
+            <div className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1 space-y-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-heading-sm text-text-primary">
+                    Administração do Workspace (InovaDash)
+                  </h2>
+                  <p className="text-body-sm text-text-secondary">
+                    Contas corporativas, aplicações OIDC/SSO, caixas compartilhadas, feature flags e
+                    logs de auditoria são gerenciados centralmente no InovaDash.
+                  </p>
+                </div>
+                <a
+                  href={`https://admin.${domain}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-primary-fill px-4 text-label-md text-primary-on shadow-e1 transition-colors hover:bg-primary-hover"
+                >
+                  <span>{`Abrir InovaDash (admin.${domain})`}</span>
+                  <ArrowSquareOut size={16} />
+                </a>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3.5">
+                  <p className="text-label-md text-text-primary">Contas e caixas compartilhadas</p>
+                  <p className="text-body-sm text-text-secondary">
+                    Provisione usuários, regenere tokens de ativação e administre permissões de
+                    caixas da equipe.
+                  </p>
+                </div>
+                <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3.5">
+                  <p className="text-label-md text-text-primary">SSO, feature flags e auditoria</p>
+                  <p className="text-body-sm text-text-secondary">
+                    Configure clientes OIDC, controle acesso aos aplicativos e acompanhe eventos
+                    críticos em tempo real.
+                  </p>
+                </div>
+              </div>
+            </div>
           )}
 
           {activeTab === 'domains' && (
