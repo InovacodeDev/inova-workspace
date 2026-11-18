@@ -551,11 +551,16 @@ void describe('inovaadmin admin worker routes', async () => {
         passkeyCount: number;
         activeSessionCount: number;
       } & Record<string, unknown>;
+      enabledFeatures: string[];
     }>();
     assert.equal(meBody.user.email, 'admin@inovacode.dev');
     assert.equal(meBody.user.passkeyCount, 0);
     assert.equal(meBody.user.activeSessionCount, 1);
     assert.equal('passwordHash' in meBody.user, false);
+    assert.equal(meBody.enabledFeatures.includes('mail'), true);
+    assert.equal(meBody.enabledFeatures.includes('dash'), true);
+    assert.equal(meBody.enabledFeatures.includes('docs'), true);
+    assert.equal(meBody.enabledFeatures.includes('kanban'), true);
 
     const overviewRes = await testApp.fetch(
       new Request('https://admin.inovacode.dev/api/v1/overview', { headers: authHeaders }),

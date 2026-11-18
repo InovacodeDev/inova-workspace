@@ -213,6 +213,9 @@ export function App() {
         }}
         calendarEnabled={calendarEnabled}
         user={bootstrap.user}
+        domain={bootstrap.domain}
+        localDev={bootstrap.localDev}
+        enabledFeatures={bootstrap.enabledFeatures}
         unreadCount={unreadCount}
         themePreference={themePreference}
         onToggleTheme={handleToggleTheme}

@@ -1,6 +1,6 @@
 import { and, eq, gt, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { createDb, passkeys, ssoSessions } from '@inovamail/db';
+import { createDb, listEffectiveFeaturesForUser, passkeys, ssoSessions } from '@inovamail/db';
 import {
   createAdminAuthMiddleware,
   isLocalDevRequest,
@@ -26,7 +26,7 @@ function createApp(options: AppOptions = {}) {
     const adminUser = c.get('adminUser');
     const db = createDb(c.env.DB);
     const now = new Date();
-    const [passkeyRow, sessionRow] = await Promise.all([
+    const [passkeyRow, sessionRow, effectiveFeatures] = await Promise.all([
       db
         .select({ count: sql<number>`count(*)` })
         .from(passkeys)
@@ -37,13 +37,18 @@ function createApp(options: AppOptions = {}) {
         .from(ssoSessions)
         .where(and(eq(ssoSessions.userId, adminUser.id), gt(ssoSessions.expiresAt, now)))
         .get(),
+      listEffectiveFeaturesForUser(db, adminUser.id),
     ]);
+    const enabledFeatures = effectiveFeatures
+      .filter((item) => item.enabled)
+      .map((item) => item.key);
 
     return c.json({
       user: serializeAdminAccount(adminUser, {
         passkeyCount: Number(passkeyRow?.count ?? 0),
         activeSessionCount: Number(sessionRow?.count ?? 0),
       }),
+      enabledFeatures,
       domain: c.env.ALLOWED_EMAIL_DOMAIN,
       teamDomain: c.env.CF_TEAM_DOMAIN,
       appUrl: c.env.APP_URL,

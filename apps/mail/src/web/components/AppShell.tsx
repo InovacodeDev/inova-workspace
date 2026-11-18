@@ -12,6 +12,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
+import { AppLauncherMenu } from './AppLauncherMenu';
 import { BrandLogo } from './BrandLogo';
 import { Avatar, Button, IconButton, ModalDialog } from './UiPrimitives';
 import { resolveEffectiveTheme } from './theme';
@@ -22,6 +23,9 @@ interface AppShellProps {
   onSelectSection: (section: NavSection) => void;
   calendarEnabled?: boolean;
   user: WorkspaceUser;
+  domain: string;
+  localDev: boolean;
+  enabledFeatures?: ReadonlyArray<string>;
   unreadCount: number;
   themePreference: ThemePreference;
   onToggleTheme: () => void;
@@ -49,6 +53,9 @@ export function AppShell({
   onSelectSection,
   calendarEnabled = true,
   user,
+  domain,
+  localDev,
+  enabledFeatures,
   unreadCount,
   themePreference,
   onToggleTheme,
@@ -434,6 +441,13 @@ export function AppShell({
             <IconButton label="Atalhos de teclado" onClick={() => setHelpOpen(true)}>
               <Question size={20} />
             </IconButton>
+            <AppLauncherMenu
+              currentApp="mail"
+              domain={domain}
+              localDev={localDev}
+              userRole={user.role}
+              enabledFeatures={enabledFeatures}
+            />
           </div>
         </header>
 

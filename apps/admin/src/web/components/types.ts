@@ -32,6 +32,7 @@ export interface AdminMeResponse {
   teamDomain: string;
   appUrl: string;
   localDev: boolean;
+  enabledFeatures?: string[];
 }
 
 export interface OverviewStorageUser {

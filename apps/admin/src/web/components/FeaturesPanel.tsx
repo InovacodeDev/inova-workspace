@@ -14,6 +14,7 @@ import type {
 
 interface FeaturesPanelProps {
   onShowToast: (toast: ToastInput) => void;
+  onFeaturesUpdated?: () => void;
 }
 
 type OverrideMode = 'default' | 'allow' | 'deny';
@@ -41,7 +42,7 @@ function modeToOverride(mode: OverrideMode): boolean | null {
   }
 }
 
-export function FeaturesPanel({ onShowToast }: FeaturesPanelProps) {
+export function FeaturesPanel({ onShowToast, onFeaturesUpdated }: FeaturesPanelProps) {
   const [features, setFeatures] = useState<AppFeatureItem[]>([]);
   const [overrides, setOverrides] = useState<FeatureOverrideItem[]>([]);
   const [accounts, setAccounts] = useState<AdminAccountItem[]>([]);
@@ -121,6 +122,7 @@ export function FeaturesPanel({ onShowToast }: FeaturesPanelProps) {
       if (selectedUserId) {
         await loadAccountFeatures(selectedUserId);
       }
+      onFeaturesUpdated?.();
       onShowToast({
         text: `${feature.name} ${nextEnabled ? 'ativado' : 'desativado'} globalmente.`,
       });
@@ -149,6 +151,7 @@ export function FeaturesPanel({ onShowToast }: FeaturesPanelProps) {
       if (selectedUserId === options.userId) {
         await loadAccountFeatures(options.userId);
       }
+      onFeaturesUpdated?.();
       onShowToast({ text: 'Permissão individual atualizada.' });
     } catch (err: unknown) {
       onShowToast({

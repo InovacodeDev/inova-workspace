@@ -15,6 +15,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { apiFetch } from './components/api';
+import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { BacklogAndSprintsView } from './components/BacklogAndSprintsView';
 import { BoardView } from './components/BoardView';
 import { BrandLogo } from './components/BrandLogo';
@@ -317,25 +318,29 @@ export function App() {
       <div className="space-y-2 border-t border-border-subtle pt-4">
         <p className="text-overline text-text-tertiary">InovaWorkspace</p>
         <div className="flex flex-col gap-1.5 text-label-sm">
-          <a
-            href={me.ecosystemUrls.mail}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-          >
-            <span>InovaMail</span>
-            <ArrowSquareOut size={14} />
-          </a>
-          <a
-            href={me.ecosystemUrls.docs}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-          >
-            <span>InovaDocs</span>
-            <ArrowSquareOut size={14} />
-          </a>
-          {me.user.role === 'admin' && (
+          {me.enabledFeatures.includes('mail') && (
+            <a
+              href={me.ecosystemUrls.mail}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+            >
+              <span>InovaMail</span>
+              <ArrowSquareOut size={14} />
+            </a>
+          )}
+          {me.enabledFeatures.includes('docs') && (
+            <a
+              href={me.ecosystemUrls.docs}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+            >
+              <span>InovaDocs</span>
+              <ArrowSquareOut size={14} />
+            </a>
+          )}
+          {me.user.role === 'admin' && me.enabledFeatures.includes('dash') && (
             <a
               href={me.ecosystemUrls.admin}
               target="_blank"
@@ -433,6 +438,13 @@ export function App() {
             >
               {effectiveTheme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </IconButton>
+            <AppLauncherMenu
+              currentApp="kanban"
+              domain={me.domain}
+              localDev={me.localDev}
+              userRole={me.user.role}
+              enabledFeatures={me.enabledFeatures}
+            />
             <div className="flex items-center gap-2 rounded-[10px] border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
               <Avatar name={me.user.name} size="sm" />
               <span className="hidden truncate text-label-sm text-text-primary sm:inline">

@@ -15,6 +15,7 @@ import {
 } from '@phosphor-icons/react';
 import { AccountsPanel } from './components/AccountsPanel';
 import { apiFetch } from './components/api';
+import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { AuditLogsPanel } from './components/AuditLogsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { FeaturesPanel } from './components/FeaturesPanel';
@@ -186,7 +187,9 @@ export function App() {
       case 'sso':
         return <SsoClientsPanel teamDomain={me.teamDomain} onShowToast={showToast} />;
       case 'features':
-        return <FeaturesPanel onShowToast={showToast} />;
+        return (
+          <FeaturesPanel onShowToast={showToast} onFeaturesUpdated={() => void loadBootstrap()} />
+        );
       case 'audit':
         return <AuditLogsPanel onShowToast={showToast} />;
     }
@@ -297,6 +300,14 @@ export function App() {
             >
               {effectiveTheme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
             </IconButton>
+
+            <AppLauncherMenu
+              currentApp="admin"
+              domain={me.domain}
+              localDev={me.localDev}
+              userRole={me.user.role}
+              enabledFeatures={me.enabledFeatures}
+            />
 
             <div className="flex items-center gap-2.5 rounded-[10px] border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
               <Avatar name={me.user.name} size="sm" />
