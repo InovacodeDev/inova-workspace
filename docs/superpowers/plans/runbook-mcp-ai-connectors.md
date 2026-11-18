@@ -79,6 +79,22 @@ O middleware em [authMiddleware.ts](file:///Users/titorm/Inovacode/inova-workspa
 
 Substitua `inova_ai_SEU_TOKEN` pelo segredo copiado no Passo 3. Em testes locais sem domínio público, substitua a URL por `http://localhost:8791/api/v1/mcp`.
 
+### Configuração automática para todos os provedores (`npx`)
+
+Execute o configurador interativo para gravar Antigravity, Cursor, Claude Code, Claude Desktop, VS Code, Windsurf e Codex de uma vez:
+
+```bash
+npx ./packages/mcp-setup --token inova_ai_SEU_TOKEN --verify
+```
+
+Ou execute pelo script do workspace:
+
+```bash
+pnpm run mcp:setup
+```
+
+Para configurar apenas provedores detectados ou restringir ao projeto atual, use `--providers detected` ou `--scope project`.
+
 ### Google Antigravity (`mcp_config.json`)
 
 Adicione o bloco abaixo no arquivo de configuração MCP do cliente:

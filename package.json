@@ -26,7 +26,8 @@
     "db:migrate:local": "./scripts/db-migrate.sh --local",
     "db:migrate:remote": "./scripts/db-migrate.sh --remote",
     "local:docker": "./scripts/local-up.sh",
-    "local:email": "./scripts/simulate-email.sh"
+    "local:email": "./scripts/simulate-email.sh",
+    "mcp:setup": "node ./packages/mcp-setup/bin/inova-mcp.mjs"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

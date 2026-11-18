@@ -1,0 +1,24 @@
+{
+  "name": "@inovacode/inova-flow-mcp",
+  "version": "0.1.0",
+  "description": "Configura o servidor MCP do InovaFlow para Claude, Antigravity, Cursor, VS Code, Windsurf e Codex.",
+  "type": "module",
+  "bin": {
+    "inova-flow-mcp": "./bin/inova-mcp.mjs",
+    "inova-mcp": "./bin/inova-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "exports": {
+    ".": "./src/configurators.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  }
+}
