@@ -498,3 +498,180 @@ export const userAppAccess = sqliteTable(
     index('user_app_access_user_idx').on(table.userId),
   ],
 );
+
+export const docSpaces = sqliteTable('doc_spaces', {
+  id: text('id').primaryKey(),
+  key: text('key').notNull().unique(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  icon: text('icon').notNull().default('BookOpen'),
+  tone: text('tone', { enum: ['primary', 'secondary', 'accent', 'success', 'warning'] })
+    .notNull()
+    .default('primary'),
+  visibility: text('visibility', { enum: ['workspace', 'restricted'] })
+    .notNull()
+    .default('workspace'),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const docSpaceMembers = sqliteTable(
+  'doc_space_members',
+  {
+    id: text('id').primaryKey(),
+    spaceId: text('space_id')
+      .notNull()
+      .references(() => docSpaces.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    role: text('role', { enum: ['admin', 'editor', 'viewer'] })
+      .notNull()
+      .default('editor'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('doc_space_members_unique_idx').on(table.spaceId, table.userId),
+    index('doc_space_members_user_idx').on(table.userId),
+  ],
+);
+
+export const docPages = sqliteTable(
+  'doc_pages',
+  {
+    id: text('id').primaryKey(),
+    spaceId: text('space_id')
+      .notNull()
+      .references(() => docSpaces.id, { onDelete: 'cascade' }),
+    parentId: text('parent_id').references((): AnySQLiteColumn => docPages.id, {
+      onDelete: 'set null',
+    }),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    icon: text('icon').notNull().default('FileText'),
+    coverTone: text('cover_tone', {
+      enum: ['none', 'primary', 'secondary', 'accent', 'success', 'warning'],
+    })
+      .notNull()
+      .default('none'),
+    contentMarkdown: text('content_markdown').notNull().default(''),
+    excerpt: text('excerpt').notNull().default(''),
+    status: text('status', { enum: ['draft', 'published', 'archived'] })
+      .notNull()
+      .default('published'),
+    labelsJson: text('labels_json').notNull().default('[]'),
+    position: integer('position').notNull().default(0),
+    version: integer('version').notNull().default(1),
+    isLocked: integer('is_locked', { mode: 'boolean' }).notNull().default(false),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    publishedAt: integer('published_at', { mode: 'timestamp_ms' }),
+    trashedAt: integer('trashed_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index('doc_pages_space_parent_idx').on(table.spaceId, table.parentId, table.position),
+    index('doc_pages_space_status_idx').on(table.spaceId, table.status),
+  ],
+);
+
+export const docPageRevisions = sqliteTable(
+  'doc_page_revisions',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => docPages.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    title: text('title').notNull(),
+    contentMarkdown: text('content_markdown').notNull(),
+    changeSummary: text('change_summary').notNull().default(''),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex('doc_page_revisions_page_version_idx').on(table.pageId, table.version)],
+);
+
+export const docPageComments = sqliteTable(
+  'doc_page_comments',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => docPages.id, { onDelete: 'cascade' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    anchorText: text('anchor_text').notNull().default(''),
+    body: text('body').notNull(),
+    resolved: integer('resolved', { mode: 'boolean' }).notNull().default(false),
+    resolvedBy: text('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('doc_page_comments_page_idx').on(table.pageId, table.createdAt)],
+);
+
+export const docPageStars = sqliteTable(
+  'doc_page_stars',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => docPages.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [uniqueIndex('doc_page_stars_unique_idx').on(table.pageId, table.userId)],
+);
+
+export const docPageAttachments = sqliteTable(
+  'doc_page_attachments',
+  {
+    id: text('id').primaryKey(),
+    pageId: text('page_id')
+      .notNull()
+      .references(() => docPages.id, { onDelete: 'cascade' }),
+    uploadedBy: text('uploaded_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    filename: text('filename').notNull(),
+    mimeType: text('mime_type').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    r2Key: text('r2_key').notNull().unique(),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [index('doc_page_attachments_page_idx').on(table.pageId)],
+);

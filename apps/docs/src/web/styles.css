@@ -1,0 +1,84 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+@theme inline {
+  --color-bg-canvas: var(--bg-canvas);
+  --color-bg-surface: var(--bg-surface);
+  --color-bg-raised: var(--bg-raised);
+  --color-bg-sunken: var(--bg-sunken);
+  --color-bg-hover: var(--bg-hover);
+  --color-bg-selected: var(--bg-selected);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-default: var(--border-default);
+  --color-border-strong: var(--border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-tertiary: var(--text-tertiary);
+  --color-text-link: var(--text-link);
+  --color-primary-fill: var(--primary-fill);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-on: var(--primary-on);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-primary-subtle-text: var(--primary-subtle-text);
+  --color-secondary-fill: var(--secondary-fill);
+  --color-secondary-on: var(--secondary-on);
+  --color-secondary-subtle: var(--secondary-subtle);
+  --color-secondary-subtle-text: var(--secondary-subtle-text);
+  --color-accent-fill: var(--accent-fill);
+  --color-accent-on: var(--accent-on);
+  --color-accent-subtle: var(--accent-subtle);
+  --color-accent-subtle-text: var(--accent-subtle-text);
+  --color-success-fg: var(--success-fg);
+  --color-success-bg: var(--success-bg);
+  --color-warning-fg: var(--warning-fg);
+  --color-warning-bg: var(--warning-bg);
+  --color-danger-fg: var(--danger-fg);
+  --color-danger-bg: var(--danger-bg);
+  --color-danger-fill: var(--danger-fill);
+  --color-focus-ring: var(--focus-ring);
+  --shadow-e1: var(--shadow-e1);
+  --shadow-e2: var(--shadow-e2);
+  --shadow-e3: var(--shadow-e3);
+  --shadow-e4: var(--shadow-e4);
+  --font-display: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    margin: 0;
+  }
+
+  a {
+    color: var(--text-link);
+  }
+}
+
+.inova-select-popover[popover] {
+  overflow-y: auto;
+}
+
+@supports (position-area: block-end) and (width: anchor-size(width)) {
+  .inova-select-popover[popover] {
+    inset: auto;
+    margin: 4px 0;
+    width: anchor-size(width);
+    position-area: block-end span-inline-end;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
+}
+
+@supports not ((position-area: block-end) and (width: anchor-size(width))) {
+  .inova-select-popover[popover] {
+    position: fixed;
+    inset: auto;
+    margin: 0;
+  }
+}

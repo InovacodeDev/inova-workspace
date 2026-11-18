@@ -40,5 +40,25 @@ services:
       - ./packages/mail/src:/app/packages/mail/src
       - wrangler_state:/app/apps/mail/.wrangler
 
+  inovadocs:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: inovadocs-local
+    command: ['bash', '/app/scripts/docker-docs-dev.sh']
+    ports:
+      - '8790:8790'
+    environment:
+      LOCAL_DEV_USER_EMAIL: ${LOCAL_DEV_USER_EMAIL:-admin@inovacode.dev}
+    depends_on:
+      - inovamail
+    volumes:
+      - ./apps/docs/src:/app/apps/docs/src
+      - ./packages/auth/src:/app/packages/auth/src
+      - ./packages/db/src:/app/packages/db/src
+      - ./packages/db/drizzle:/app/packages/db/drizzle
+      - ./packages/drive/src:/app/packages/drive/src
+      - wrangler_state:/app/apps/mail/.wrangler
+
 volumes:
   wrangler_state:
