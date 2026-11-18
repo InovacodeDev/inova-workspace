@@ -36,6 +36,13 @@
       "when": 1794972798997,
       "tag": "0004_inovadocs",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1794973697513,
+      "tag": "0005_inovakanban",
+      "breakpoints": true
     }
   ]
 }

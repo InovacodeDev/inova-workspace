@@ -1,6 +1,6 @@
 # InovaWorkspace (`inovacode.dev`)
 
-Workspace corporativo da Inovacode construído sobre Cloudflare Workers, D1 (`inovacode`), R2 (`inovamail-storage`), Email Routing e Cloudflare Access. Inclui o cliente de e-mail e agenda (`apps/mail`, Worker `inovamail`), o painel administrativo (`apps/admin`, Worker `inovadash`) e a base de conhecimento (`apps/docs`, Worker `inovadocs`).
+Workspace corporativo da Inovacode construído sobre Cloudflare Workers, D1 (`inovacode`), R2 (`inovamail-storage`), Email Routing e Cloudflare Access. Inclui o cliente de e-mail e agenda (`apps/mail`, Worker `inovamail`), o painel administrativo (`apps/admin`, Worker `inovadash`), a base de conhecimento (`apps/docs`, Worker `inovadocs`) e o gestor ágil de projetos e issues (`apps/kanban`, Worker `inovakanban`).
 
 ## Pré-requisitos
 
@@ -32,7 +32,7 @@ Envie um e-mail de teste para a caixa local (`admin@inovacode.dev`):
 pnpm run local:email
 ```
 
-Acesse `http://localhost:8788` (InovaMail), `http://localhost:8789` (InovaDash) e `http://localhost:8790` (InovaDocs) no navegador.
+Acesse `http://localhost:8788` (InovaMail), `http://localhost:8789` (InovaDash), `http://localhost:8790` (InovaDocs) e `http://localhost:8791` (InovaKanban) no navegador.
 
 ## Setup Local sem Docker
 
@@ -56,13 +56,19 @@ pnpm run build
 
 ## Provisionamento na Cloudflare
 
-Consulte também `docs/superpowers/plans/runbook-d1-inovacode.md` para criação do D1 `inovacode`, configuração do Cloudflare Zero Trust e deploy ordenado dos Workers.
+Consulte os guias abaixo para provisionamento, migrações e publicação:
+
+- `docs/superpowers/plans/runbook-d1-inovacode.md` — banco D1 `inovacode`, Cloudflare Zero Trust e deploy base.
+- `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
+- `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaKanban (`apps/kanban`).
 
 ```bash
-npx wrangler d1 create inovacode
-npx wrangler r2 bucket create inovamail-storage
-npx wrangler email routing enable inovacode.dev
-npx wrangler secret put CF_ACCESS_AUD --cwd apps/mail
-npx wrangler secret put CF_ACCESS_AUD --cwd apps/admin
+pnpm exec wrangler d1 create inovacode
+pnpm exec wrangler r2 bucket create inovamail-storage
+pnpm exec wrangler email routing enable inovacode.dev
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/mail
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/admin
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/docs
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/kanban
 pnpm run deploy:all
 ```

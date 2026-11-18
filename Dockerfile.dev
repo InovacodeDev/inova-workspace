@@ -12,6 +12,7 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/mail/package.json apps/mail/package.json
 COPY apps/admin/package.json apps/admin/package.json
 COPY apps/docs/package.json apps/docs/package.json
+COPY apps/kanban/package.json apps/kanban/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/calendar/package.json packages/calendar/package.json
 COPY packages/db/package.json packages/db/package.json
@@ -22,8 +23,8 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @inovamail/webmail cf-typegen && pnpm --filter @inovamail/admin cf-typegen && pnpm --filter @inovamail/docs cf-typegen
+RUN pnpm --filter @inovamail/webmail cf-typegen && pnpm --filter @inovamail/admin cf-typegen && pnpm --filter @inovamail/docs cf-typegen && pnpm --filter @inovamail/kanban cf-typegen
 
-EXPOSE 8788 8789 8790
+EXPOSE 8788 8789 8790 8791
 
 CMD ["bash", "/app/scripts/docker-dev.sh"]

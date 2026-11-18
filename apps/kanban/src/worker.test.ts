@@ -1,0 +1,574 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { describe, it } from 'node:test';
+import type { SQLInputValue } from 'node:sqlite';
+import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { parseIssueSearchQuery, parseYouTrackCommand } from './server/queryParser.ts';
+import { app, createApp } from './worker.ts';
+
+function normalizeSqlParam(value: unknown): SQLInputValue {
+  if (value === undefined || value === null) return null;
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (value instanceof Date) return value.getTime();
+  if (
+    typeof value === 'string' ||
+    typeof value === 'number' ||
+    typeof value === 'bigint' ||
+    value instanceof Uint8Array
+  ) {
+    return value;
+  }
+  return JSON.stringify(value);
+}
+
+function createSqliteD1(): { d1: D1Database; sqlite: DatabaseSync } {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON;');
+
+  const migrationsDir = join(
+    import.meta.dirname,
+    '..',
+    '..',
+    '..',
+    'packages',
+    'db',
+    'drizzle',
+    'migrations',
+  );
+  const migrationFiles = readdirSync(migrationsDir)
+    .filter((name) => name.endsWith('.sql'))
+    .sort();
+
+  for (const file of migrationFiles) {
+    const sqlContent = readFileSync(join(migrationsDir, file), 'utf8');
+    const statements = sqlContent
+      .split('--> statement-breakpoint')
+      .map((chunk) => chunk.trim())
+      .filter((chunk) => chunk.length > 0);
+    for (const statement of statements) {
+      sqlite.exec(statement);
+    }
+  }
+
+  const createPreparedStatement = (
+    query: string,
+    boundParams: SQLInputValue[] = [],
+  ): D1PreparedStatement => {
+    function raw<T = unknown[]>(options: { columnNames: true }): Promise<[string[], ...T[]]>;
+    function raw<T = unknown[]>(options?: { columnNames?: false }): Promise<T[]>;
+    function raw<T = unknown[]>(options?: {
+      columnNames?: boolean;
+    }): Promise<[string[], ...T[]] | T[]> {
+      const stmt = sqlite.prepare(query);
+      stmt.setReturnArrays(true);
+      const rows = stmt.all(...boundParams) as unknown as T[];
+      if (options?.columnNames) {
+        const colNames = stmt.columns().map((col) => col.name);
+        return Promise.resolve([colNames, ...rows]);
+      }
+      return Promise.resolve(rows);
+    }
+
+    const statement: D1PreparedStatement = {
+      bind(...values: unknown[]) {
+        return createPreparedStatement(query, values.map(normalizeSqlParam));
+      },
+      first<T = unknown>(colName?: string) {
+        const stmt = sqlite.prepare(query);
+        const row = (stmt.get(...boundParams) as Record<string, unknown> | undefined) ?? null;
+        if (!row) return Promise.resolve(null);
+        if (colName) return Promise.resolve((row[colName] ?? null) as T | null);
+        return Promise.resolve(row as T);
+      },
+      run<T = Record<string, unknown>>() {
+        const stmt = sqlite.prepare(query);
+        const info = stmt.run(...boundParams);
+        const result: D1Result<T> = {
+          results: [],
+          success: true,
+          meta: {
+            duration: 0,
+            size_after: 0,
+            rows_read: 0,
+            rows_written: Number(info.changes),
+            last_row_id: Number(info.lastInsertRowid),
+            changed_db: Number(info.changes) > 0,
+            changes: Number(info.changes),
+          },
+        };
+        return Promise.resolve(result);
+      },
+      all<T = Record<string, unknown>>() {
+        const stmt = sqlite.prepare(query);
+        const rows = stmt.all(...boundParams) as unknown as T[];
+        const result: D1Result<T> = {
+          results: rows,
+          success: true,
+          meta: {
+            duration: 0,
+            size_after: 0,
+            rows_read: rows.length,
+            rows_written: 0,
+            last_row_id: 0,
+            changed_db: false,
+            changes: 0,
+          },
+        };
+        return Promise.resolve(result);
+      },
+      raw,
+    };
+
+    return statement;
+  };
+
+  const runBatch = async <T = unknown>(statements: D1PreparedStatement[]) => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
+      const results: D1Result<T>[] = [];
+      for (const stmt of statements) {
+        results.push(await stmt.all<T>());
+      }
+      sqlite.exec('COMMIT');
+      return results;
+    } catch (error: unknown) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  };
+
+  const d1: D1Database = {
+    prepare(query: string) {
+      return createPreparedStatement(query);
+    },
+    batch: runBatch,
+    exec(query: string) {
+      sqlite.exec(query);
+      return Promise.resolve({ count: 1, duration: 0 });
+    },
+    withSession() {
+      return {
+        prepare: (query: string) => createPreparedStatement(query),
+        batch: runBatch,
+        getBookmark: () => null,
+      };
+    },
+    dump() {
+      return Promise.resolve(new ArrayBuffer(0));
+    },
+  };
+
+  return { d1, sqlite };
+}
+
+type KanbanTestEnv = Env & {
+  CF_ACCESS_AUD?: string;
+  LOCAL_DEV_AUTH?: string;
+  LOCAL_DEV_USER_EMAIL?: string;
+};
+
+function createMockEnv(d1: D1Database, overrides: Partial<KanbanTestEnv> = {}): KanbanTestEnv {
+  return {
+    DB: d1,
+    BUCKET: {} as R2Bucket,
+    ASSETS: {
+      fetch: () => Promise.resolve(new Response('ok')),
+    } as unknown as Fetcher,
+    APP_URL: 'https://kanban.inovacode.dev',
+    ALLOWED_EMAIL_DOMAIN: 'inovacode.dev',
+    CF_TEAM_DOMAIN: 'https://inovacode-dev.cloudflareaccess.com',
+    ...overrides,
+  };
+}
+
+async function createJwtTestHarness() {
+  const { publicKey, privateKey } = await generateKeyPair('RS256');
+  const jwk = await exportJWK(publicKey);
+  jwk.kid = 'kanban-test-key';
+  jwk.alg = 'RS256';
+  const jwks = createLocalJWKSet({ keys: [jwk] });
+  const testApp = createApp({ jwks });
+
+  async function signToken(email: string): Promise<string> {
+    return new SignJWT({ email })
+      .setProtectedHeader({ alg: 'RS256', kid: 'kanban-test-key' })
+      .setIssuer('https://inovacode-dev.cloudflareaccess.com')
+      .setAudience('kanban-aud-test')
+      .setSubject(`sub-${email}`)
+      .setExpirationTime('10m')
+      .sign(privateKey);
+  }
+
+  return { testApp, signToken };
+}
+
+void describe('youtrack query and command parser', async () => {
+  await it('parses structured query tokens and free text', () => {
+    const parsed = parseIssueSearchQuery(
+      'status:in_progress priority:critical type:bug assignee:me sprint:active label:d1 timeout',
+    );
+    assert.deepEqual(parsed.statuses, ['in_progress']);
+    assert.deepEqual(parsed.priorities, ['critical']);
+    assert.deepEqual(parsed.types, ['bug']);
+    assert.deepEqual(parsed.assigneeTerms, ['me']);
+    assert.equal(parsed.sprintFilter, 'active');
+    assert.deepEqual(parsed.labels, ['d1']);
+    assert.deepEqual(parsed.textTerms, ['timeout']);
+  });
+
+  await it('parses multi-action YouTrack commands and rejects invalid tokens', () => {
+    const okResult = parseYouTrackCommand(
+      'status in_review priority high points 8 assign me +label backend -label wip',
+    );
+    assert.equal(okResult.ok, true);
+    if (okResult.ok) {
+      assert.equal(okResult.patch.status, 'in_review');
+      assert.equal(okResult.patch.priority, 'high');
+      assert.equal(okResult.patch.storyPoints, 8);
+      assert.equal(okResult.patch.assigneeTarget, 'me');
+      assert.deepEqual(okResult.patch.addLabels, ['backend']);
+      assert.deepEqual(okResult.patch.removeLabels, ['wip']);
+    }
+
+    const badResult = parseYouTrackCommand('status unknown_state');
+    assert.equal(badResult.ok, false);
+  });
+});
+
+void describe('inovakanban worker routes', async () => {
+  await it('returns public health payload on GET /api/v1/health', async () => {
+    const { d1 } = createSqliteD1();
+    const response = await app.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/health'),
+      createMockEnv(d1),
+    );
+    assert.equal(response.status, 200);
+    const body = await response.json<{ ok: boolean; app: string }>();
+    assert.deepEqual(body, { ok: true, app: 'inovakanban' });
+  });
+
+  await it('enforces Access auth, disabled blocking, and kanban feature flag', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'kanban-aud-test' });
+
+    const unauth = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects'),
+      env,
+    );
+    assert.equal(unauth.status, 401);
+
+    const adminToken = await signToken('admin@inovacode.dev');
+    const adminMe = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+    assert.equal(adminMe.status, 200);
+
+    const memberToken = await signToken('dev@inovacode.dev');
+    const memberMeRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': memberToken },
+      }),
+      env,
+    );
+    const memberMe = await memberMeRes.json<{ user: { id: string } }>();
+
+    sqlite
+      .prepare(
+        'INSERT INTO user_app_access (id, user_id, feature_key, enabled, updated_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('ov-kanban-deny', memberMe.user.id, 'kanban', 0, Date.now());
+
+    const blockedFeatureRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        headers: { 'cf-access-jwt-assertion': memberToken },
+      }),
+      env,
+    );
+    assert.equal(blockedFeatureRes.status, 403);
+    const blockedJson = await blockedFeatureRes.json<{ code: string }>();
+    assert.equal(blockedJson.code, 'feature_disabled');
+
+    sqlite.prepare('UPDATE users SET status = ? WHERE id = ?').run('disabled', memberMe.user.id);
+    const disabledRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': memberToken },
+      }),
+      env,
+    );
+    assert.equal(disabledRes.status, 403);
+
+    const auditRow = sqlite
+      .prepare(
+        'SELECT action, status FROM audit_logs WHERE actor_user_id = ? ORDER BY created_at DESC LIMIT 1',
+      )
+      .get(memberMe.user.id) as { action: string; status: string } | undefined;
+    assert.equal(auditRow?.action, 'kanban.auth.denied');
+    assert.equal(auditRow?.status, 'failure');
+  });
+
+  await it('handles projects, atomic sequential keys, cycle checks, YouTrack commands, sprints with rollover, and metrics', async () => {
+    const { d1 } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'kanban-aud-test' });
+
+    const adminToken = await signToken('admin@inovacode.dev');
+    const viewerToken = await signToken('leitor@inovacode.dev');
+    const adminHeaders = {
+      'cf-access-jwt-assertion': adminToken,
+      'content-type': 'application/json',
+    };
+    const viewerHeaders = {
+      'cf-access-jwt-assertion': viewerToken,
+      'content-type': 'application/json',
+    };
+
+    await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: adminHeaders }),
+      env,
+    );
+    const viewerMeRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: viewerHeaders }),
+      env,
+    );
+    const viewerMe = await viewerMeRes.json<{ user: { id: string } }>();
+
+    const createProjRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          key: 'DEV',
+          name: 'Desenvolvimento',
+          boardType: 'scrum',
+        }),
+      }),
+      env,
+    );
+    assert.equal(createProjRes.status, 201);
+    const createdProj = await createProjRes.json<{
+      project: { id: string; key: string; columns: Array<{ statusKey: string }> };
+    }>();
+    assert.equal(createdProj.project.key, 'DEV');
+    assert.equal(createdProj.project.columns.length, 5);
+
+    const dupProjRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ key: 'DEV', name: 'Duplicado' }),
+      }),
+      env,
+    );
+    assert.equal(dupProjRes.status, 409);
+
+    await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/members`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ userId: viewerMe.user.id, role: 'viewer' }),
+        },
+      ),
+      env,
+    );
+
+    const viewerCreateIssue = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+        method: 'POST',
+        headers: viewerHeaders,
+        body: JSON.stringify({ title: 'Bloqueado para viewer' }),
+      }),
+      env,
+    );
+    assert.equal(viewerCreateIssue.status, 403);
+
+    const sprint1Res = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ name: 'Sprint 1', goal: 'Entregar MVP' }),
+        },
+      ),
+      env,
+    );
+    assert.equal(sprint1Res.status, 201);
+    const sprint1 = await sprint1Res.json<{ sprint: { id: string } }>();
+
+    const sprint2Res = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ name: 'Sprint 2' }),
+        },
+      ),
+      env,
+    );
+    const sprint2 = await sprint2Res.json<{ sprint: { id: string } }>();
+
+    const startSprint1 = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/start`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      }),
+      env,
+    );
+    assert.equal(startSprint1.status, 200);
+
+    const startSprint2Conflict = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint2.sprint.id}/start`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({}),
+      }),
+      env,
+    );
+    assert.equal(startSprint2Conflict.status, 409);
+
+    const issue1Res = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Configurar pipeline',
+          type: 'story',
+          status: 'todo',
+          sprintId: sprint1.sprint.id,
+          storyPoints: 5,
+        }),
+      }),
+      env,
+    );
+    assert.equal(issue1Res.status, 201);
+    const issue1 = await issue1Res.json<{ issue: { id: string; issueKey: string } }>();
+    assert.equal(issue1.issue.issueKey, 'DEV-1');
+
+    const issue2Res = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          title: 'Subtarefa de lint',
+          type: 'subtask',
+          status: 'todo',
+          sprintId: sprint1.sprint.id,
+          parentId: issue1.issue.id,
+        }),
+      }),
+      env,
+    );
+    assert.equal(issue2Res.status, 201);
+    const issue2 = await issue2Res.json<{ issue: { id: string; issueKey: string } }>();
+    assert.equal(issue2.issue.issueKey, 'DEV-2');
+
+    const cycleRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ parentId: issue2.issue.id }),
+      }),
+      env,
+    );
+    assert.equal(cycleRes.status, 400);
+
+    const cmdRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}/command`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({
+          command: 'status in_progress priority critical points 8 assign me +label urgente',
+        }),
+      }),
+      env,
+    );
+    assert.equal(cmdRes.status, 200);
+    const cmdBody = await cmdRes.json<{
+      issue: { status: string; priority: string; storyPoints: number; labels: string[] };
+    }>();
+    assert.equal(cmdBody.issue.status, 'in_progress');
+    assert.equal(cmdBody.issue.priority, 'critical');
+    assert.equal(cmdBody.issue.storyPoints, 8);
+    assert.ok(cmdBody.issue.labels.includes('urgente'));
+
+    const searchRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues?q=${encodeURIComponent(
+          'status:in_progress priority:critical label:urgente assignee:me',
+        )}`,
+        { headers: adminHeaders },
+      ),
+      env,
+    );
+    assert.equal(searchRes.status, 200);
+    const searchBody = await searchRes.json<{ issues: Array<{ id: string }> }>();
+    assert.equal(searchBody.issues.length, 1);
+    assert.equal(searchBody.issues[0]?.id, issue1.issue.id);
+
+    const doneRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue2.issue.id}`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ status: 'done' }),
+      }),
+      env,
+    );
+    assert.equal(doneRes.status, 200);
+    const doneBody = await doneRes.json<{ issue: { resolvedAt: string | null } }>();
+    assert.ok(doneBody.issue.resolvedAt);
+
+    const completeSprintRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/complete`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ rolloverSprintId: sprint2.sprint.id }),
+      }),
+      env,
+    );
+    assert.equal(completeSprintRes.status, 200);
+    const completeBody = await completeSprintRes.json<{
+      completedIssues: number;
+      rolledOverIssues: number;
+    }>();
+    assert.equal(completeBody.completedIssues, 1);
+    assert.equal(completeBody.rolledOverIssues, 1);
+
+    const detailRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
+        headers: adminHeaders,
+      }),
+      env,
+    );
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json<{
+      issue: { sprintId: string | null };
+      activities: Array<{ field: string }>;
+    }>();
+    assert.equal(detailBody.issue.sprintId, sprint2.sprint.id);
+    assert.ok(detailBody.activities.some((a) => a.field === 'sprint'));
+
+    const metricsRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/metrics`,
+        {
+          headers: adminHeaders,
+        },
+      ),
+      env,
+    );
+    assert.equal(metricsRes.status, 200);
+    const metricsBody = await metricsRes.json<{ totals: { issues: number; doneIssues: number } }>();
+    assert.equal(metricsBody.totals.issues, 2);
+    assert.equal(metricsBody.totals.doneIssues, 1);
+  });
+});
