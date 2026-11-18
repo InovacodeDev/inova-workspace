@@ -7,8 +7,6 @@ interface BrandLogoProps {
 
 export function BrandLogo({ compact = false, size = 32 }: BrandLogoProps) {
   const uid = useId().replace(/:/g, '');
-  const clipA = `${uid}-ca`;
-  const clipB = `${uid}-cb`;
   const grad1 = `${uid}-g1`;
   const grad2 = `${uid}-g2`;
   const gradShadow = `${uid}-gs`;
@@ -25,32 +23,19 @@ export function BrandLogo({ compact = false, size = 32 }: BrandLogoProps) {
         className="block shrink-0"
       >
         <defs>
-          <clipPath id={clipA}>
-            <polygon points="0,0 70,0 70,73 127,130 0,130" />
-          </clipPath>
-          <clipPath id={clipB}>
-            <polygon points="40,0 130,0 130,127 80,77 80,130 40,130" />
-          </clipPath>
           <linearGradient
             id={grad1}
             gradientUnits="userSpaceOnUse"
-            x1="22"
-            y1="30"
-            x2="84"
-            y2="108"
+            x1="24"
+            y1="36"
+            x2="60"
+            y2="100"
           >
             <stop offset="0" stopColor="#8462FB" />
             <stop offset="0.55" stopColor="#4A22C9" />
             <stop offset="1" stopColor="#2A10A6" />
           </linearGradient>
-          <linearGradient
-            id={grad2}
-            gradientUnits="userSpaceOnUse"
-            x1="58"
-            y1="36"
-            x2="104"
-            y2="106"
-          >
+          <linearGradient id={grad2} gradientUnits="userSpaceOnUse" x1="60" y1="36" x2="96" y2="98">
             <stop offset="0" stopColor="#5236EE" />
             <stop offset="0.45" stopColor="#0B5BDB" />
             <stop offset="1" stopColor="#2EADFF" />
@@ -58,34 +43,46 @@ export function BrandLogo({ compact = false, size = 32 }: BrandLogoProps) {
           <linearGradient
             id={gradShadow}
             gradientUnits="userSpaceOnUse"
-            x1="57"
-            y1="72"
-            x2="72"
-            y2="60"
+            x1="60"
+            y1="36"
+            x2="75"
+            y2="36"
           >
             <stop offset="0" stopColor="#0A0838" stopOpacity="0.6" />
             <stop offset="1" stopColor="#0A0838" stopOpacity="0" />
           </linearGradient>
         </defs>
-        <g>
-          <path
-            d="M60 70 L22 38 V98 H106"
-            stroke={`url(#${grad1})`}
-            strokeWidth="16"
-            strokeLinejoin="round"
-            fill="none"
-            clipPath={`url(#${clipA})`}
-          />
-        </g>
         <path
-          d="M56.2 73.2 L98 38 V106"
-          stroke={`url(#${grad2})`}
+          d="M24 100 V36 H60 V82"
+          stroke={`url(#${grad1})`}
           strokeWidth="16"
+          strokeLinecap="round"
           strokeLinejoin="round"
           fill="none"
-          clipPath={`url(#${clipB})`}
         />
-        <path d="M56.2 73.2 L74 58.2" stroke={`url(#${gradShadow})`} strokeWidth="16" fill="none" />
+        <path
+          d="M60 36 H96 V66"
+          stroke={`url(#${grad2})`}
+          strokeWidth="16"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+        <path
+          d="M96 90 V98"
+          stroke={`url(#${grad2})`}
+          strokeWidth="16"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          fill="none"
+        />
+        <path
+          d="M60 36 H75"
+          stroke={`url(#${gradShadow})`}
+          strokeWidth="16"
+          strokeLinecap="round"
+          fill="none"
+        />
       </svg>
       {!compact && (
         <span className="font-display text-[20px] font-semibold leading-none tracking-[-0.025em] text-text-primary">

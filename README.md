@@ -59,6 +59,7 @@ pnpm run build
 Consulte os guias abaixo para provisionamento, migrações e publicação:
 
 - `docs/superpowers/plans/runbook-d1-inovacode.md` — banco D1 `inovacode`, Cloudflare Zero Trust e deploy base.
+- `docs/superpowers/plans/runbook-deploy-inovadash.md` — publicação do InovaDash (`apps/admin`).
 - `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
 - `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaKanban (`apps/kanban`).
 
