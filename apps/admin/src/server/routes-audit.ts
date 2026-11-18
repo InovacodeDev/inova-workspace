@@ -14,16 +14,27 @@ const auditQuerySchema = z.object({
   before: z.string().trim().optional(),
 });
 
-function parseBeforeDate(raw: string): Date | null {
-  if (/^\d+$/.test(raw)) {
-    const ms = Number(raw);
-    if (!Number.isFinite(ms)) return null;
-    const date = new Date(ms);
-    return Number.isNaN(date.getTime()) ? null : date;
+function parseBeforeCursor(raw: string): { date: Date; id: string | null } | null {
+  const separatorIndex = raw.indexOf('|');
+  const rawDate = separatorIndex >= 0 ? raw.slice(0, separatorIndex) : raw;
+  const rawId = separatorIndex >= 0 ? raw.slice(separatorIndex + 1).trim() : '';
+  if (separatorIndex >= 0 && rawId.length === 0) {
+    return null;
   }
-  const timestamp = Date.parse(raw);
-  if (Number.isNaN(timestamp)) return null;
-  return new Date(timestamp);
+
+  let date: Date;
+  if (/^\d+$/.test(rawDate)) {
+    const ms = Number(rawDate);
+    if (!Number.isFinite(ms)) return null;
+    date = new Date(ms);
+  } else {
+    const timestamp = Date.parse(rawDate);
+    if (Number.isNaN(timestamp)) return null;
+    date = new Date(timestamp);
+  }
+
+  if (Number.isNaN(date.getTime())) return null;
+  return { date, id: rawId.length > 0 ? rawId : null };
 }
 
 function parseMetadata(metadataJson: string): Record<string, unknown> {
@@ -76,11 +87,21 @@ export function createAuditRoutes() {
       conditions.push(eq(auditLogs.status, parsed.data.status));
     }
     if (parsed.data.before) {
-      const beforeDate = parseBeforeDate(parsed.data.before);
-      if (!beforeDate) {
+      const cursor = parseBeforeCursor(parsed.data.before);
+      if (!cursor) {
         return c.json({ error: 'Parâmetro before inválido.' }, 400);
       }
-      conditions.push(lt(auditLogs.createdAt, beforeDate));
+      if (cursor.id) {
+        const tieBreakCondition = or(
+          lt(auditLogs.createdAt, cursor.date),
+          and(eq(auditLogs.createdAt, cursor.date), lt(auditLogs.id, cursor.id)),
+        );
+        if (tieBreakCondition) {
+          conditions.push(tieBreakCondition);
+        }
+      } else {
+        conditions.push(lt(auditLogs.createdAt, cursor.date));
+      }
     }
 
     const db = createDb(c.env.DB);
@@ -89,7 +110,7 @@ export function createAuditRoutes() {
       .select()
       .from(auditLogs)
       .where(whereClause)
-      .orderBy(desc(auditLogs.createdAt))
+      .orderBy(desc(auditLogs.createdAt), desc(auditLogs.id))
       .limit(parsed.data.limit + 1)
       .all();
 
@@ -111,7 +132,7 @@ export function createAuditRoutes() {
         userAgent: row.userAgent,
         createdAt: row.createdAt.toISOString(),
       })),
-      nextBefore: hasMore && lastRow ? lastRow.createdAt.toISOString() : null,
+      nextBefore: hasMore && lastRow ? `${lastRow.createdAt.toISOString()}|${lastRow.id}` : null,
     });
   });
 

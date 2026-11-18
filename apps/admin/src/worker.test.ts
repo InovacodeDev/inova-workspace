@@ -123,17 +123,26 @@ function createSqliteD1(): { d1: D1Database; sqlite: DatabaseSync } {
     return statement;
   };
 
-  const d1: D1Database = {
-    prepare(query: string) {
-      return createPreparedStatement(query);
-    },
-    async batch<T = unknown>(statements: D1PreparedStatement[]) {
+  const runBatch = async <T = unknown>(statements: D1PreparedStatement[]) => {
+    sqlite.exec('BEGIN IMMEDIATE');
+    try {
       const results: D1Result<T>[] = [];
       for (const stmt of statements) {
         results.push(await stmt.all<T>());
       }
+      sqlite.exec('COMMIT');
       return results;
+    } catch (error: unknown) {
+      sqlite.exec('ROLLBACK');
+      throw error;
+    }
+  };
+
+  const d1: D1Database = {
+    prepare(query: string) {
+      return createPreparedStatement(query);
     },
+    batch: runBatch,
     exec(query: string) {
       sqlite.exec(query);
       return Promise.resolve({ count: 1, duration: 0 });
@@ -141,13 +150,7 @@ function createSqliteD1(): { d1: D1Database; sqlite: DatabaseSync } {
     withSession() {
       return {
         prepare: (query: string) => createPreparedStatement(query),
-        batch: async <T = unknown>(statements: D1PreparedStatement[]) => {
-          const results: D1Result<T>[] = [];
-          for (const stmt of statements) {
-            results.push(await stmt.all<T>());
-          }
-          return results;
-        },
+        batch: runBatch,
         getBookmark: () => null,
       };
     },
@@ -226,13 +229,16 @@ async function createJwtTestHarness() {
   const jwks = createLocalJWKSet({ keys: [jwk] });
   const testApp = createApp({ jwks });
 
-  async function signToken(email: string, sub = 'cf-sub-1'): Promise<string> {
+  async function signToken(
+    email: string,
+    options: { sub?: string; expirationTime?: string } = {},
+  ): Promise<string> {
     return new SignJWT({ email })
       .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
       .setIssuer('https://inovacode-dev.cloudflareaccess.com')
       .setAudience('admin-aud-test')
-      .setSubject(sub)
-      .setExpirationTime('10m')
+      .setSubject(options.sub ?? 'cf-sub-1')
+      .setExpirationTime(options.expirationTime ?? '10m')
       .sign(privateKey);
   }
 
@@ -539,8 +545,16 @@ void describe('inovadash admin worker routes', async () => {
       createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
     );
     assert.equal(meRes.status, 200);
-    const meBody = await meRes.json<{ user: Record<string, unknown> }>();
+    const meBody = await meRes.json<{
+      user: {
+        email: string;
+        passkeyCount: number;
+        activeSessionCount: number;
+      } & Record<string, unknown>;
+    }>();
     assert.equal(meBody.user.email, 'admin@inovacode.dev');
+    assert.equal(meBody.user.passkeyCount, 0);
+    assert.equal(meBody.user.activeSessionCount, 1);
     assert.equal('passwordHash' in meBody.user, false);
 
     const overviewRes = await testApp.fetch(
@@ -590,6 +604,32 @@ void describe('inovadash admin worker routes', async () => {
     assert.equal(createdAccount.account.status, 'pending');
     assert.ok(createdAccount.token.length > 10);
 
+    const listAccountsRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/accounts', { headers: authHeaders }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(listAccountsRes.status, 200);
+    const listedAccounts = await listAccountsRes.json<{
+      accounts: Array<{ id: string; email: string }>;
+    }>();
+    assert.equal(listedAccounts.accounts.length, 2);
+
+    const accountDetailRes = await testApp.fetch(
+      new Request(`https://admin.inovacode.dev/api/v1/accounts/${createdAccount.account.id}`, {
+        headers: authHeaders,
+      }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(accountDetailRes.status, 200);
+    const accountDetailBody = await accountDetailRes.json<{
+      account: { id: string; email: string };
+      passkeys: unknown[];
+      activeSessions: unknown[];
+      features: Array<{ key: string }>;
+    }>();
+    assert.equal(accountDetailBody.account.email, 'ana@inovacode.dev');
+    assert.ok(accountDetailBody.features.length >= 5);
+
     const regenRes = await testApp.fetch(
       new Request(
         `https://admin.inovacode.dev/api/v1/accounts/${createdAccount.account.id}/regenerate-token`,
@@ -619,15 +659,34 @@ void describe('inovadash admin worker routes', async () => {
         body: JSON.stringify({
           address: 'contato@inovacode.dev',
           displayName: 'Contato Geral',
+          members: [{ userId: 'admin-1', permission: 'owner' }],
         }),
       }),
       createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
     );
     assert.equal(createMailboxRes.status, 201);
     const createdMailbox = await createMailboxRes.json<{
-      mailbox: { id: string; address: string; type: string };
+      mailbox: {
+        id: string;
+        address: string;
+        type: string;
+        members: Array<{ userId: string; permission: string }>;
+      };
     }>();
     assert.equal(createdMailbox.mailbox.type, 'shared');
+    assert.equal(createdMailbox.mailbox.members.length, 1);
+    assert.equal(createdMailbox.mailbox.members[0]?.userId, 'admin-1');
+
+    const listMailboxesRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/shared-mailboxes', { headers: authHeaders }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(listMailboxesRes.status, 200);
+    const listedMailboxes = await listMailboxesRes.json<{
+      mailboxes: Array<{ id: string; members: Array<{ userId: string }> }>;
+    }>();
+    assert.equal(listedMailboxes.mailboxes.length, 1);
+    assert.equal(listedMailboxes.mailboxes[0]?.members.length, 1);
 
     const addMemberRes = await testApp.fetch(
       new Request(
@@ -644,6 +703,19 @@ void describe('inovadash admin worker routes', async () => {
       createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
     );
     assert.equal(addMemberRes.status, 200);
+
+    const listMembersRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/shared-mailboxes/${createdMailbox.mailbox.id}/members`,
+        { headers: authHeaders },
+      ),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(listMembersRes.status, 200);
+    const listedMembers = await listMembersRes.json<{
+      members: Array<{ userId: string; permission: string }>;
+    }>();
+    assert.equal(listedMembers.members.length, 2);
 
     const createOidcRes = await testApp.fetch(
       new Request('https://admin.inovacode.dev/api/v1/oidc-clients', {
@@ -673,6 +745,17 @@ void describe('inovadash admin worker routes', async () => {
     assert.equal(listedOidc.clients.length, 1);
     assert.equal('clientSecretHash' in (listedOidc.clients[0] ?? {}), false);
 
+    const listFeaturesRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/features', { headers: authHeaders }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(listFeaturesRes.status, 200);
+    const listedFeatures = await listFeaturesRes.json<{
+      features: Array<{ key: string }>;
+      overrides: unknown[];
+    }>();
+    assert.ok(listedFeatures.features.some((item) => item.key === 'drive'));
+
     const patchFeatureRes = await testApp.fetch(
       new Request('https://admin.inovacode.dev/api/v1/features/drive', {
         method: 'PATCH',
@@ -701,6 +784,21 @@ void describe('inovadash admin worker routes', async () => {
     const driveFeature = overrideBody.features.find((item) => item.key === 'drive');
     assert.equal(driveFeature?.enabled, true);
     assert.equal(driveFeature?.userOverride, true);
+
+    const accountFeaturesRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/accounts/${createdAccount.account.id}/features`,
+        { headers: authHeaders },
+      ),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(accountFeaturesRes.status, 200);
+    const accountFeaturesBody = await accountFeaturesRes.json<{
+      userId: string;
+      features: Array<{ key: string; enabled: boolean }>;
+    }>();
+    assert.equal(accountFeaturesBody.userId, createdAccount.account.id);
+    assert.equal(accountFeaturesBody.features.find((item) => item.key === 'drive')?.enabled, true);
 
     const auditRes = await testApp.fetch(
       new Request('https://admin.inovacode.dev/api/v1/audit-logs?status=success&limit=20', {
@@ -882,5 +980,103 @@ void describe('inovadash admin worker routes', async () => {
       }),
     );
     assert.equal(demoteLast.status, 400);
+  });
+
+  await it('handles AccessAuthError for expired or wrong-domain JWTs and records failure audit logs', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+
+    const expiredToken = await signToken('admin@inovacode.dev', { expirationTime: '-1m' });
+    const expiredRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': expiredToken },
+      }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(expiredRes.status, 401);
+
+    const wrongDomainToken = await signToken('outsider@gmail.com');
+    const wrongDomainRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': wrongDomainToken },
+      }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(wrongDomainRes.status, 403);
+
+    const failureLogs = sqlite
+      .prepare('SELECT action, status, metadata_json FROM audit_logs ORDER BY created_at ASC')
+      .all() as Array<{ action: string; status: string; metadata_json: string }>;
+    assert.equal(failureLogs.length, 2);
+    assert.equal(failureLogs[0]?.action, 'admin.auth.denied');
+    assert.equal(failureLogs[0]?.status, 'failure');
+    assert.match(failureLogs[0]?.metadata_json ?? '', /invalid_token/);
+    assert.equal(failureLogs[1]?.action, 'admin.auth.denied');
+    assert.equal(failureLogs[1]?.status, 'failure');
+    assert.match(failureLogs[1]?.metadata_json ?? '', /domain_not_allowed/);
+  });
+
+  await it('paginates audit logs deterministically across identical timestamps and rolls back failed batches', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    seedUser({
+      sqlite,
+      id: 'admin-1',
+      email: 'admin@inovacode.dev',
+      name: 'Admin Principal',
+      role: 'admin',
+      status: 'active',
+    });
+
+    const sameTs = Date.parse('2026-11-17T21:00:00.000Z');
+    for (const id of ['audit-a', 'audit-b', 'audit-c', 'audit-d', 'audit-e']) {
+      sqlite
+        .prepare(
+          'INSERT INTO audit_logs (id, actor_user_id, actor_email, action, status, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(id, 'admin-1', 'admin@inovacode.dev', 'account.update', 'success', '{}', sameTs);
+    }
+
+    const { testApp, signToken } = await createJwtTestHarness();
+    const token = await signToken('admin@inovacode.dev');
+    const collectedIds: string[] = [];
+    let cursor: string | null = null;
+
+    do {
+      const url = cursor
+        ? `https://admin.inovacode.dev/api/v1/audit-logs?limit=2&before=${encodeURIComponent(cursor)}`
+        : 'https://admin.inovacode.dev/api/v1/audit-logs?limit=2';
+      const res = await testApp.fetch(
+        new Request(url, { headers: { 'cf-access-jwt-assertion': token } }),
+        createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+      );
+      assert.equal(res.status, 200);
+      const body = await res.json<{
+        logs: Array<{ id: string }>;
+        nextBefore: string | null;
+      }>();
+      for (const entry of body.logs) {
+        collectedIds.push(entry.id);
+      }
+      cursor = body.nextBefore;
+    } while (cursor);
+
+    assert.deepEqual(collectedIds, ['audit-e', 'audit-d', 'audit-c', 'audit-b', 'audit-a']);
+
+    await assert.rejects(
+      d1.batch([
+        d1
+          .prepare(
+            'INSERT INTO mailboxes (id, address, display_name, type, created_at) VALUES (?, ?, ?, ?, ?)',
+          )
+          .bind('mb-rollback', 'rollback@inovacode.dev', 'Rollback', 'shared', sameTs),
+        d1
+          .prepare(
+            'INSERT INTO mailbox_members (id, mailbox_id, user_id, permission) VALUES (?, ?, ?, ?)',
+          )
+          .bind('mm-rollback', 'mb-rollback', 'non-existent-user', 'owner'),
+      ]),
+    );
+    const rolledBack = sqlite.prepare('SELECT id FROM mailboxes WHERE id = ?').get('mb-rollback');
+    assert.equal(rolledBack, undefined);
   });
 });

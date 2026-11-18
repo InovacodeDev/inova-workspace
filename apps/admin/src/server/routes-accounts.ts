@@ -4,17 +4,14 @@ import { z } from 'zod';
 import { generateOpaqueToken, sha256Hex } from '@inovamail/auth';
 import {
   activationTokens,
-  calendars,
   createDb,
   listEffectiveFeaturesForUser,
-  mailboxMembers,
   mailboxes,
   oidcClients,
   oidcSigningKeys,
   passkeys,
   recordAuditLog,
   ssoSessions,
-  userSettings,
   users,
 } from '@inovamail/db';
 import {
@@ -174,49 +171,41 @@ export function createAccountsRoutes() {
     const mailboxId = crypto.randomUUID();
     const calendarId = crypto.randomUUID();
     const now = new Date();
+    const nowMs = now.getTime();
     const rawToken = generateOpaqueToken(24);
     const tokenHash = await sha256Hex(rawToken);
-    const expiresAt = new Date(now.getTime() + 48 * 3600_000);
+    const expiresAt = new Date(nowMs + 48 * 3600_000);
     const recoveryEmail = parsed.data.recoveryEmail.toLowerCase();
 
-    await db.insert(users).values({
-      id: userId,
-      email,
-      name: parsed.data.name,
-      recoveryEmail,
-      role: parsed.data.role,
-      status: 'pending',
-      createdAt: now,
-    });
-    await db.insert(userSettings).values({ userId, updatedAt: now });
-    await db.insert(mailboxes).values({
-      id: mailboxId,
-      address: email,
-      displayName: parsed.data.name,
-      type: 'personal',
-      createdAt: now,
-    });
-    await db.insert(mailboxMembers).values({
-      id: crypto.randomUUID(),
-      mailboxId,
-      userId,
-      permission: 'owner',
-    });
-    await db.insert(calendars).values({
-      id: calendarId,
-      ownerId: userId,
-      name: 'Agenda principal',
-      tone: 'secondary',
-      color: '#0B5BDB',
-      visible: true,
-    });
-    await db.insert(activationTokens).values({
-      id: crypto.randomUUID(),
-      userId,
-      tokenHash,
-      expiresAt,
-      createdAt: now,
-    });
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'INSERT INTO users (id, email, name, recovery_email, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(userId, email, parsed.data.name, recoveryEmail, parsed.data.role, 'pending', nowMs),
+      c.env.DB.prepare('INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)').bind(
+        userId,
+        nowMs,
+      ),
+      c.env.DB.prepare(
+        'INSERT INTO mailboxes (id, address, display_name, type, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(mailboxId, email, parsed.data.name, 'personal', nowMs),
+      c.env.DB.prepare(
+        'INSERT INTO mailbox_members (id, mailbox_id, user_id, permission) VALUES (?, ?, ?, ?)',
+      ).bind(crypto.randomUUID(), mailboxId, userId, 'owner'),
+      c.env.DB.prepare(
+        'INSERT INTO calendars (id, owner_id, name, tone, color, visible, time_zone) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(
+        calendarId,
+        userId,
+        'Agenda principal',
+        'secondary',
+        '#0B5BDB',
+        1,
+        'America/Sao_Paulo',
+      ),
+      c.env.DB.prepare(
+        'INSERT INTO activation_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt.getTime(), nowMs),
+    ]);
 
     await recordAuditLog(db, {
       actorUserId: adminUser.id,

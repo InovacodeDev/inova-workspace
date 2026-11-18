@@ -131,45 +131,66 @@ export function createMailboxesRoutes() {
     }
 
     const initialMembers = parsed.data.members ?? [];
-    if (initialMembers.length > 0) {
-      const requestedUserIds = initialMembers.map((item) => item.userId);
+    const dedupedMembersMap = new Map<string, 'owner' | 'editor' | 'viewer'>();
+    for (const member of initialMembers) {
+      dedupedMembersMap.set(member.userId, member.permission);
+    }
+
+    const foundUserMap = new Map<string, { id: string; email: string; name: string }>();
+    if (dedupedMembersMap.size > 0) {
+      const requestedUserIds = [...dedupedMembersMap.keys()];
       const foundUsers = await db
-        .select({ id: users.id })
+        .select({ id: users.id, email: users.email, name: users.name })
         .from(users)
         .where(inArray(users.id, requestedUserIds))
         .all();
-      const foundSet = new Set(foundUsers.map((item) => item.id));
-      for (const member of initialMembers) {
-        if (!foundSet.has(member.userId)) {
-          return c.json({ error: `Usuário ${member.userId} não encontrado.` }, 400);
+      for (const foundUser of foundUsers) {
+        foundUserMap.set(foundUser.id, foundUser);
+      }
+      for (const userId of requestedUserIds) {
+        if (!foundUserMap.has(userId)) {
+          return c.json({ error: `Usuário ${userId} não encontrado.` }, 400);
         }
       }
     }
 
     const mailboxId = crypto.randomUUID();
     const now = new Date();
-    await db.insert(mailboxes).values({
-      id: mailboxId,
-      address,
-      displayName: parsed.data.displayName,
-      type: 'shared',
-      createdAt: now,
-    });
+    const nowMs = now.getTime();
+    const createdMembers: Array<{
+      id: string;
+      userId: string;
+      email: string;
+      name: string;
+      permission: 'owner' | 'editor' | 'viewer';
+    }> = [];
 
-    for (const member of initialMembers) {
-      await db
-        .insert(mailboxMembers)
-        .values({
-          id: crypto.randomUUID(),
-          mailboxId,
-          userId: member.userId,
-          permission: member.permission,
-        })
-        .onConflictDoUpdate({
-          target: [mailboxMembers.mailboxId, mailboxMembers.userId],
-          set: { permission: member.permission },
+    const statements: D1PreparedStatement[] = [
+      c.env.DB.prepare(
+        'INSERT INTO mailboxes (id, address, display_name, type, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(mailboxId, address, parsed.data.displayName, 'shared', nowMs),
+    ];
+
+    for (const [userId, permission] of dedupedMembersMap.entries()) {
+      const memberId = crypto.randomUUID();
+      const targetUser = foundUserMap.get(userId);
+      if (targetUser) {
+        createdMembers.push({
+          id: memberId,
+          userId: targetUser.id,
+          email: targetUser.email,
+          name: targetUser.name,
+          permission,
         });
+      }
+      statements.push(
+        c.env.DB.prepare(
+          'INSERT INTO mailbox_members (id, mailbox_id, user_id, permission) VALUES (?, ?, ?, ?) ON CONFLICT (mailbox_id, user_id) DO UPDATE SET permission = excluded.permission',
+        ).bind(memberId, mailboxId, userId, permission),
+      );
     }
+
+    await c.env.DB.batch(statements);
 
     await recordAuditLog(db, {
       actorUserId: adminUser.id,
@@ -181,7 +202,7 @@ export function createMailboxesRoutes() {
       metadata: {
         address,
         displayName: parsed.data.displayName,
-        memberCount: initialMembers.length,
+        memberCount: createdMembers.length,
       },
       ...getRequestAuditContext(c.req.raw.headers),
     });
@@ -194,6 +215,7 @@ export function createMailboxesRoutes() {
           displayName: parsed.data.displayName,
           type: 'shared' as const,
           createdAt: now.toISOString(),
+          members: createdMembers,
         },
       },
       201,
