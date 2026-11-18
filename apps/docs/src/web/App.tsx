@@ -480,6 +480,7 @@ export function App() {
 
           {spaces.length > 0 && (
             <SelectField
+              size="sm"
               value={activeSpace?.id ?? ''}
               options={spaces.map((item) => ({
                 value: item.id,

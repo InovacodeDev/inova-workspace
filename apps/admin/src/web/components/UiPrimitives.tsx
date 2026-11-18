@@ -92,6 +92,7 @@ interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'si
   leadingIcon?: ReactNode;
   error?: string | null;
   helperText?: string;
+  size?: 'sm' | 'md';
 }
 
 export function TextField({
@@ -99,6 +100,7 @@ export function TextField({
   leadingIcon,
   error,
   helperText,
+  size = 'md',
   id,
   className = '',
   ...rest
@@ -107,24 +109,28 @@ export function TextField({
   const fieldId = id ?? generatedId;
 
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div className="flex w-full flex-col gap-1">
       {label && (
-        <label htmlFor={fieldId} className="text-label-md text-text-primary">
+        <label htmlFor={fieldId} className="text-label-sm text-text-secondary">
           {label}
         </label>
       )}
       <div
-        className={`flex h-10 items-center gap-2.5 rounded-[10px] border bg-bg-surface px-3 transition-shadow ${
+        className={`flex items-center border bg-bg-surface transition-colors ${
+          size === 'sm' ? 'h-8 gap-2 rounded-[8px] px-2.5' : 'h-10 gap-2.5 rounded-[10px] px-3'
+        } ${
           error
-            ? 'border-danger-fg focus-within:ring-3 focus-within:ring-danger-bg'
-            : 'border-border-strong focus-within:border-primary-fill focus-within:ring-3 focus-within:ring-primary-subtle'
+            ? 'border-danger-fg/80 focus-within:border-danger-fg focus-within:ring-2 focus-within:ring-danger-bg'
+            : 'border-border-default hover:border-border-strong/55 focus-within:border-primary-fill focus-within:ring-2 focus-within:ring-primary-subtle'
         }`}
       >
-        {leadingIcon && <span className="flex shrink-0 text-text-secondary">{leadingIcon}</span>}
+        {leadingIcon && <span className="flex shrink-0 text-text-tertiary">{leadingIcon}</span>}
         <input
           id={fieldId}
           aria-invalid={Boolean(error)}
-          className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-body-md text-text-primary placeholder:text-text-tertiary focus:outline-none ${className}`}
+          className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-text-primary placeholder:text-text-tertiary focus:outline-none disabled:cursor-not-allowed disabled:text-text-tertiary ${
+            size === 'sm' ? 'text-[13px] leading-5' : 'text-body-md'
+          } ${className}`}
           {...rest}
         />
       </div>
@@ -151,19 +157,19 @@ export function TextAreaField({ label, error, id, className = '', ...rest }: Tex
   const fieldId = id ?? generatedId;
 
   return (
-    <div className="flex w-full flex-col gap-1.5">
+    <div className="flex w-full flex-col gap-1">
       {label && (
-        <label htmlFor={fieldId} className="text-label-md text-text-primary">
+        <label htmlFor={fieldId} className="text-label-sm text-text-secondary">
           {label}
         </label>
       )}
       <textarea
         id={fieldId}
         aria-invalid={Boolean(error)}
-        className={`w-full rounded-[10px] border bg-bg-surface p-3 text-body-md text-text-primary placeholder:text-text-tertiary focus:outline-none ${
+        className={`w-full rounded-[10px] border bg-bg-surface px-3 py-2.5 text-body-md text-text-primary placeholder:text-text-tertiary transition-colors focus:outline-none disabled:cursor-not-allowed disabled:bg-bg-sunken/60 disabled:text-text-tertiary ${
           error
-            ? 'border-danger-fg focus:ring-3 focus:ring-danger-bg'
-            : 'border-border-strong focus:border-primary-fill focus:ring-3 focus:ring-primary-subtle'
+            ? 'border-danger-fg/80 focus:border-danger-fg focus:ring-2 focus:ring-danger-bg'
+            : 'border-border-default hover:border-border-strong/55 focus:border-primary-fill focus:ring-2 focus:ring-primary-subtle'
         } ${className}`}
         {...rest}
       />
@@ -190,6 +196,8 @@ interface SelectFieldProps<T extends string> {
   onChange: (value: T) => void;
   placeholder?: string;
   disabled?: boolean;
+  size?: 'sm' | 'md';
+  className?: string;
 }
 
 function supportsNativeAnchorSelect(): boolean {
@@ -208,6 +216,8 @@ export function SelectField<T extends string>({
   onChange,
   placeholder = 'Selecionar',
   disabled = false,
+  size = 'md',
+  className = '',
 }: SelectFieldProps<T>) {
   const [open, setOpen] = useState(false);
   const [fallbackRect, setFallbackRect] = useState<{
@@ -314,9 +324,9 @@ export function SelectField<T extends string>({
       : undefined;
 
   return (
-    <div ref={rootRef} className="relative flex w-full flex-col gap-1.5">
+    <div ref={rootRef} className={`relative flex w-full flex-col gap-1 ${className}`}>
       {label && (
-        <span id={labelId} className="text-label-md text-text-primary">
+        <span id={labelId} className="text-label-sm text-text-secondary">
           {label}
         </span>
       )}
@@ -353,24 +363,34 @@ export function SelectField<T extends string>({
             }
           }
         }}
-        className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border bg-bg-surface px-3 text-left text-body-md text-text-primary transition-shadow disabled:cursor-not-allowed disabled:opacity-50 ${
+        className={`flex w-full cursor-pointer items-center justify-between gap-2 border bg-bg-surface text-left transition-colors disabled:cursor-not-allowed disabled:bg-bg-sunken/60 disabled:opacity-60 ${
+          size === 'sm'
+            ? 'h-8 rounded-[8px] px-2.5 text-[13px]'
+            : 'h-10 rounded-[10px] px-3 text-body-md'
+        } ${
           open
-            ? 'border-primary-fill ring-3 ring-primary-subtle'
-            : 'border-border-strong hover:bg-bg-hover/40'
+            ? 'border-primary-fill ring-2 ring-primary-subtle'
+            : 'border-border-default hover:border-border-strong/55 hover:bg-bg-hover/30'
         }`}
       >
         <span className="flex min-w-0 items-center gap-2 truncate">
           {currentOption?.colorDot && (
             <span
-              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              className="h-2 w-2 shrink-0 rounded-full"
               style={{ backgroundColor: currentOption.colorDot }}
             />
           )}
-          <span className="truncate">{currentOption?.label ?? placeholder}</span>
+          <span
+            className={`truncate ${currentOption ? 'text-text-primary' : 'text-text-tertiary'}`}
+          >
+            {currentOption?.label ?? placeholder}
+          </span>
         </span>
         <CaretDown
-          size={16}
-          className={`shrink-0 text-text-secondary transition-transform ${open ? 'rotate-180' : ''}`}
+          size={size === 'sm' ? 13 : 15}
+          className={`shrink-0 text-text-tertiary transition-transform duration-150 ${
+            open ? 'rotate-180 text-text-secondary' : ''
+          }`}
         />
       </button>
 
@@ -404,23 +424,23 @@ export function SelectField<T extends string>({
                   onChange(opt.value);
                   closeMenu();
                 }}
-                className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-body-md transition-colors ${
+                className={`flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-[7px] px-2.5 text-left text-[13px] transition-colors ${
                   selected
-                    ? 'bg-bg-selected font-medium text-primary-subtle-text'
+                    ? 'bg-primary-subtle/75 font-medium text-primary-subtle-text'
                     : 'text-text-primary hover:bg-bg-hover'
                 }`}
               >
                 <span className="flex min-w-0 items-center gap-2 truncate">
                   {opt.colorDot && (
                     <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      className="h-2 w-2 shrink-0 rounded-full"
                       style={{ backgroundColor: opt.colorDot }}
                     />
                   )}
                   <span className="truncate">{opt.label}</span>
                 </span>
                 {selected && (
-                  <Check size={15} weight="bold" className="shrink-0 text-primary-fill" />
+                  <Check size={14} weight="bold" className="shrink-0 text-primary-fill" />
                 )}
               </button>
             </li>
@@ -608,7 +628,7 @@ export function ModalDialog({
       }}
       className={`m-auto w-[calc(100vw-32px)] ${widthClass} rounded-[14px] border border-border-default bg-bg-raised p-0 text-text-primary shadow-e4`}
     >
-      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+      <div className="flex items-center justify-between border-b border-border-subtle/80 px-5 py-3.5">
         <h2 className="text-heading-sm text-text-primary">{title}</h2>
         <IconButton label="Fechar" size="sm" onClick={onClose}>
           <X size={18} />

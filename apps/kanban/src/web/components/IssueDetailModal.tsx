@@ -746,8 +746,9 @@ export function IssueDetailModal({
               </div>
             </div>
 
-            <aside className="space-y-3">
+            <aside className="space-y-2.5">
               <SelectField
+                size="sm"
                 label="Status"
                 value={status}
                 options={STATUS_OPTIONS}
@@ -755,6 +756,7 @@ export function IssueDetailModal({
                 onChange={setStatus}
               />
               <SelectField
+                size="sm"
                 label="Prioridade"
                 value={priority}
                 options={PRIORITY_OPTIONS}
@@ -762,6 +764,7 @@ export function IssueDetailModal({
                 onChange={setPriority}
               />
               <SelectField
+                size="sm"
                 label="Tipo"
                 value={type}
                 options={TYPE_OPTIONS}
@@ -769,6 +772,7 @@ export function IssueDetailModal({
                 onChange={setType}
               />
               <SelectField
+                size="sm"
                 label="Story Points"
                 value={storyPoints}
                 options={POINTS_OPTIONS}
@@ -776,6 +780,7 @@ export function IssueDetailModal({
                 onChange={setStoryPoints}
               />
               <SelectField
+                size="sm"
                 label="Responsável"
                 value={assigneeId}
                 options={assigneeOptions}
@@ -783,6 +788,7 @@ export function IssueDetailModal({
                 onChange={setAssigneeId}
               />
               <SelectField
+                size="sm"
                 label="Sprint"
                 value={sprintId}
                 options={sprintOptions}
@@ -790,6 +796,7 @@ export function IssueDetailModal({
                 onChange={setSprintId}
               />
               <SelectField
+                size="sm"
                 label="Issue pai / Épico"
                 value={parentId}
                 options={parentOptions}

@@ -16,7 +16,7 @@ export type IssueType = 'epic' | 'story' | 'task' | 'bug' | 'subtask';
 
 export type SprintStatus = 'planned' | 'active' | 'completed';
 
-export type KanbanSection = 'board' | 'backlog' | 'list' | 'github' | 'metrics' | 'settings';
+export type KanbanSection = 'board' | 'backlog' | 'github' | 'metrics' | 'settings';
 
 export interface ToastInput {
   text: string;

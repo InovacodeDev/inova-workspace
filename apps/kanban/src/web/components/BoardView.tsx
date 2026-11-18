@@ -111,7 +111,12 @@ export function BoardView({
           </Button>
           {epics.length > 0 && (
             <div className="w-60">
-              <SelectField value={epicFilter} options={epicOptions} onChange={setEpicFilter} />
+              <SelectField
+                size="sm"
+                value={epicFilter}
+                options={epicOptions}
+                onChange={setEpicFilter}
+              />
             </div>
           )}
         </div>

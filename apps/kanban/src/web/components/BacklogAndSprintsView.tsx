@@ -181,6 +181,7 @@ export function BacklogAndSprintsView({
               {project.canEdit && (
                 <div className="w-44">
                   <SelectField
+                    size="sm"
                     value={issue.sprintId ?? ''}
                     options={sprintMoveOptions}
                     onChange={(nextSprintId) =>

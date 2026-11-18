@@ -236,6 +236,7 @@ export function FeaturesPanel({ onShowToast, onFeaturesUpdated }: FeaturesPanelP
           {accountOptions.length > 0 && (
             <div className="w-full sm:w-80">
               <SelectField
+                size="sm"
                 value={selectedUserId}
                 options={accountOptions}
                 onChange={setSelectedUserId}

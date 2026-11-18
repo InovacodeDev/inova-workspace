@@ -469,18 +469,21 @@ export function PageEditorAndViewer({
 
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 <SelectField
+                  size="sm"
                   label="Página pai"
                   value={parentId}
                   options={parentOptions}
                   onChange={setParentId}
                 />
                 <SelectField
+                  size="sm"
                   label="Status"
                   value={status}
                   options={STATUS_OPTIONS}
                   onChange={setStatus}
                 />
                 <SelectField
+                  size="sm"
                   label="Capa"
                   value={coverTone}
                   options={COVER_OPTIONS}

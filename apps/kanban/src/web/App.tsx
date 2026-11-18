@@ -6,7 +6,6 @@ import {
   GithubLogo,
   Kanban,
   List,
-  ListBullets,
   ListDashes,
   MagnifyingGlass,
   Moon,
@@ -21,7 +20,6 @@ import { BoardView } from './components/BoardView';
 import { BrandLogo } from './components/BrandLogo';
 import { GithubIntegrationView } from './components/GithubIntegrationView';
 import { IssueDetailModal } from './components/IssueDetailModal';
-import { IssueListView } from './components/IssueListView';
 import { MetricsView } from './components/MetricsView';
 import { ProfileMenu } from './components/ProfileMenu';
 import {
@@ -267,6 +265,7 @@ export function App() {
           </div>
           {projects.length > 0 && (
             <SelectField
+              size="sm"
               value={activeProject?.id ?? ''}
               options={projects.map((p) => ({ value: p.id, label: `${p.key} · ${p.name}` }))}
               onChange={(projectId) => {
@@ -282,7 +281,6 @@ export function App() {
             [
               { id: 'board', label: 'Quadro Ágil', icon: <Kanban size={19} /> },
               { id: 'backlog', label: 'Backlog & Sprints', icon: <ListDashes size={19} /> },
-              { id: 'list', label: 'Lista YouTrack', icon: <ListBullets size={19} /> },
               { id: 'github', label: 'GitHub & PRs', icon: <GithubLogo size={19} /> },
               { id: 'metrics', label: 'Relatórios', icon: <ChartBar size={19} /> },
               { id: 'settings', label: 'Configurações', icon: <Gear size={19} /> },
@@ -468,16 +466,6 @@ export function App() {
                 setCreateIssueStatus('backlog');
                 setCreateIssueOpen(true);
               }}
-              onShowToast={showToast}
-            />
-          ) : section === 'list' ? (
-            <IssueListView
-              project={activeProject}
-              issues={issues}
-              searchQuery={searchQuery}
-              onApplyQueryFilter={setSearchQuery}
-              onOpenIssue={setSelectedIssueId}
-              onRefresh={refreshActiveProject}
               onShowToast={showToast}
             />
           ) : section === 'github' ? (
