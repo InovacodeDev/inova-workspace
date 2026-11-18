@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import type { SQLInputValue } from 'node:sqlite';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { generateAiConnectorSecret } from '@inovamail/db';
 import { parseIssueSearchQuery, parseYouTrackCommand } from './server/queryParser.ts';
 import { app, createApp } from './worker.ts';
 
@@ -570,5 +571,689 @@ void describe('inovakanban worker routes', async () => {
     const metricsBody = await metricsRes.json<{ totals: { issues: number; doneIssues: number } }>();
     assert.equal(metricsBody.totals.issues, 2);
     assert.equal(metricsBody.totals.doneIssues, 1);
+  });
+
+  await it('authenticates AI connectors via Bearer token on REST and MCP server with global and user modes', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'kanban-aud-test' });
+
+    const adminToken = await signToken('admin@inovacode.dev');
+    const adminMeRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+    const adminMe = await adminMeRes.json<{ user: { id: string } }>();
+
+    const now = Date.now();
+    const aiUserId = 'user-ai-claude';
+    sqlite
+      .prepare(
+        'INSERT INTO users (id, email, name, role, status, activated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(aiUserId, 'claude@inovacode.dev', 'Agente Claude', 'member', 'active', now, now);
+    sqlite
+      .prepare(
+        'INSERT INTO calendars (id, owner_id, name, tone, color, visible, time_zone) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'cal-admin',
+        adminMe.user.id,
+        'Agenda Admin',
+        'primary',
+        '#5B33E6',
+        1,
+        'America/Sao_Paulo',
+      );
+    sqlite
+      .prepare(
+        'INSERT INTO doc_spaces (id, key, name, description, icon, tone, visibility, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'sp-eng',
+        'ENG',
+        'Engenharia',
+        'Specs',
+        'BookOpen',
+        'primary',
+        'workspace',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    const appProjRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ key: 'APP', name: 'App Principal', boardType: 'kanban' }),
+      }),
+      env,
+    );
+    const appProj = await appProjRes.json<{ project: { id: string } }>();
+
+    const secretProjRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ key: 'SEC', name: 'Segurança Privada', boardType: 'kanban' }),
+      }),
+      env,
+    );
+    const secretProj = await secretProjRes.json<{ project: { id: string } }>();
+
+    await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/projects/${appProj.project.id}/members`, {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ userId: aiUserId, role: 'member' }),
+      }),
+      env,
+    );
+
+    const globalSecret = await generateAiConnectorSecret();
+    const userSecret = await generateAiConnectorSecret();
+    const readonlySecret = await generateAiConnectorSecret();
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-global',
+        'Global MCP',
+        'mcp',
+        'global',
+        adminMe.user.id,
+        globalSecret.tokenPrefix,
+        globalSecret.tokenHash,
+        JSON.stringify([
+          'kanban:read',
+          'kanban:write',
+          'docs:read',
+          'docs:write',
+          'calendar:read',
+          'calendar:write',
+        ]),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-user',
+        'Claude User',
+        'claude',
+        'user',
+        aiUserId,
+        userSecret.tokenPrefix,
+        userSecret.tokenHash,
+        JSON.stringify(['kanban:read', 'kanban:write']),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-ro',
+        'Read Only MCP',
+        'custom',
+        'global',
+        adminMe.user.id,
+        readonlySecret.tokenPrefix,
+        readonlySecret.tokenHash,
+        JSON.stringify(['kanban:read']),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    const optionsRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', { method: 'OPTIONS' }),
+      env,
+    );
+    assert.equal(optionsRes.status, 204);
+
+    const initRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'initialize',
+          params: {},
+        }),
+      }),
+      env,
+    );
+    assert.equal(initRes.status, 200);
+    const initBody = await initRes.json<{
+      result: { serverInfo: { name: string } };
+    }>();
+    assert.equal(initBody.result.serverInfo.name, 'inova-workspace-mcp');
+
+    const roToolsRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${readonlySecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+      }),
+      env,
+    );
+    const roToolsBody = await roToolsRes.json<{
+      result: { tools: Array<{ name: string }> };
+    }>();
+    const roToolNames = roToolsBody.result.tools.map((t) => t.name);
+    assert.ok(roToolNames.includes('kanban_list_projects'));
+    assert.equal(roToolNames.includes('kanban_create_issue'), false);
+
+    const roRestWrite = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${readonlySecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ key: 'FAIL', name: 'Blocked' }),
+      }),
+      env,
+    );
+    assert.equal(roRestWrite.status, 403);
+    const roErr = await roRestWrite.json<{ code: string }>();
+    assert.equal(roErr.code, 'insufficient_scope');
+
+    const userCreateIssueRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: {
+            name: 'kanban_create_issue',
+            arguments: {
+              projectKey: 'APP',
+              title: 'Implementar OAuth Google',
+              type: 'story',
+              priority: 'high',
+              assignToSelf: true,
+              labels: ['oauth', 'ia'],
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(userCreateIssueRes.status, 200);
+    const createdIssueRpc = await userCreateIssueRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(createdIssueRpc.result.isError, undefined);
+    const createdIssuePayload = JSON.parse(createdIssueRpc.result.content[0]?.text ?? '{}') as {
+      issue: { issueKey: string; reporterId: string; assigneeId: string };
+    };
+    assert.equal(createdIssuePayload.issue.issueKey, 'APP-1');
+    assert.equal(createdIssuePayload.issue.reporterId, aiUserId);
+    assert.equal(createdIssuePayload.issue.assigneeId, aiUserId);
+
+    const userCommentRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: {
+            name: 'kanban_add_comment',
+            arguments: {
+              issueKey: 'APP-1',
+              body: 'Tarefa estruturada pelo Agente Claude.',
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const commentPayload = await userCommentRes.json<{
+      result: { content: Array<{ text: string }> };
+    }>();
+    const parsedComment = JSON.parse(commentPayload.result.content[0]?.text ?? '{}') as {
+      comment: { authorId: string };
+    };
+    assert.equal(parsedComment.comment.authorId, aiUserId);
+
+    const secretBlockedRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${userSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 5,
+          method: 'tools/call',
+          params: {
+            name: 'kanban_list_issues',
+            arguments: { projectId: secretProj.project.id },
+          },
+        }),
+      }),
+      env,
+    );
+    const secretBlockedBody = await secretBlockedRes.json<{
+      result: { isError?: boolean };
+    }>();
+    assert.equal(secretBlockedBody.result.isError, true);
+
+    const globalCreateProjRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${globalSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 6,
+          method: 'tools/call',
+          params: {
+            name: 'kanban_create_project',
+            arguments: { key: 'BILL', name: 'Billing Service', boardType: 'kanban' },
+          },
+        }),
+      }),
+      env,
+    );
+    const globalCreateProjRpc = await globalCreateProjRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(globalCreateProjRpc.result.isError, undefined);
+    const createdBill = JSON.parse(globalCreateProjRpc.result.content[0]?.text ?? '{}') as {
+      project: { key: string };
+    };
+    assert.equal(createdBill.project.key, 'BILL');
+
+    const globalDocsRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${globalSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 7,
+          method: 'tools/call',
+          params: {
+            name: 'docs_upsert_page',
+            arguments: {
+              spaceKey: 'ENG',
+              title: 'Arquitetura Billing',
+              contentMarkdown: '# Billing\nServiço conectado ao Kanban.',
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const globalDocsRpc = await globalDocsRes.json<{
+      result: { isError?: boolean };
+    }>();
+    assert.equal(globalDocsRpc.result.isError, undefined);
+
+    const globalCalRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${globalSecret.rawToken}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 8,
+          method: 'tools/call',
+          params: {
+            name: 'calendar_create_event',
+            arguments: {
+              title: 'Review Sprint Billing',
+              startsAt: '2026-11-20T14:00:00.000Z',
+              endsAt: '2026-11-20T15:00:00.000Z',
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const globalCalRpc = await globalCalRes.json<{
+      result: { isError?: boolean };
+    }>();
+    assert.equal(globalCalRpc.result.isError, undefined);
+
+    sqlite.prepare('UPDATE ai_connectors SET status = ? WHERE id = ?').run('revoked', 'conn-ro');
+    const revokedRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        headers: { authorization: `Bearer ${readonlySecret.rawToken}` },
+      }),
+      env,
+    );
+    assert.equal(revokedRes.status, 401);
+    const revokedBody = await revokedRes.json<{ code: string }>();
+    assert.equal(revokedBody.code, 'connector_revoked');
+  });
+
+  await it('links GitHub repositories, auto-links issues and PRs by KEY-N, auto-transitions status, creates Flow tasks from GitHub, and exposes MCP tools', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'kanban-aud-test' });
+
+    const adminToken = await signToken('admin@inovacode.dev');
+    const adminHeaders = {
+      'cf-access-jwt-assertion': adminToken,
+      'content-type': 'application/json',
+    };
+
+    const meRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: adminHeaders }),
+      env,
+    );
+    const me = await meRes.json<{ user: { id: string } }>();
+
+    const projRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ key: 'FLOW', name: 'InovaFlow Core', boardType: 'kanban' }),
+      }),
+      env,
+    );
+    assert.equal(projRes.status, 201);
+    const projBody = await projRes.json<{ project: { id: string; key: string } }>();
+
+    const issueRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/issues`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ title: 'Autenticação OAuth GitHub', status: 'todo' }),
+      }),
+      env,
+    );
+    assert.equal(issueRes.status, 201);
+    const issueBody = await issueRes.json<{ issue: { id: string; issueKey: string } }>();
+    assert.equal(issueBody.issue.issueKey, 'FLOW-1');
+
+    const linkRepoRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/repos`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            repoFullName: 'inovacode/inova-flow',
+            defaultBranch: 'main',
+            autoLinkByKey: true,
+            autoMoveStatus: true,
+          }),
+        },
+      ),
+      env,
+    );
+    assert.equal(linkRepoRes.status, 201);
+
+    const openPrRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            repoFullName: 'inovacode/inova-flow',
+            kind: 'pull_request',
+            number: 42,
+            title: 'feat(FLOW-1): implementar vínculo GitHub',
+            state: 'open',
+            branchName: 'feat/flow-1-github',
+          }),
+        },
+      ),
+      env,
+    );
+    assert.equal(openPrRes.status, 201);
+    const openPrBody = await openPrRes.json<{
+      item: {
+        id: string;
+        issueId: string | null;
+        linkedIssue: { issueKey: string } | null;
+      };
+      autoLinked: boolean;
+      statusUpdated: string | null;
+    }>();
+    assert.equal(openPrBody.autoLinked, true);
+    assert.equal(openPrBody.item.linkedIssue?.issueKey, 'FLOW-1');
+    assert.equal(openPrBody.statusUpdated, 'in_review');
+
+    const mergePrRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/github/links/${openPrBody.item.id}`, {
+        method: 'PATCH',
+        headers: adminHeaders,
+        body: JSON.stringify({ state: 'merged' }),
+      }),
+      env,
+    );
+    assert.equal(mergePrRes.status, 200);
+    const mergePrBody = await mergePrRes.json<{ statusUpdated: string | null }>();
+    assert.equal(mergePrBody.statusUpdated, 'done');
+
+    const detailRes = await testApp.fetch(
+      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issueBody.issue.id}`, {
+        headers: adminHeaders,
+      }),
+      env,
+    );
+    assert.equal(detailRes.status, 200);
+    const detailBody = await detailRes.json<{
+      issue: { status: string };
+      githubLinks: Array<{ number: number; state: string }>;
+    }>();
+    assert.equal(detailBody.issue.status, 'done');
+    assert.equal(detailBody.githubLinks.length, 1);
+    assert.equal(detailBody.githubLinks[0]?.number, 42);
+    assert.equal(detailBody.githubLinks[0]?.state, 'merged');
+
+    const unlinkedIssueRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({
+            repoFullName: 'inovacode/inova-flow',
+            kind: 'issue',
+            number: 55,
+            title: 'Bug no webhook de push',
+            state: 'open',
+          }),
+        },
+      ),
+      env,
+    );
+    assert.equal(unlinkedIssueRes.status, 201);
+    const unlinkedIssueBody = await unlinkedIssueRes.json<{
+      item: { id: string; issueId: string | null };
+    }>();
+    assert.equal(unlinkedIssueBody.item.issueId, null);
+
+    const createFlowRes = await testApp.fetch(
+      new Request(
+        `https://kanban.inovacode.dev/api/v1/github/links/${unlinkedIssueBody.item.id}/create-issue`,
+        {
+          method: 'POST',
+          headers: adminHeaders,
+          body: JSON.stringify({ type: 'bug', priority: 'high' }),
+        },
+      ),
+      env,
+    );
+    assert.equal(createFlowRes.status, 201);
+    const createFlowBody = await createFlowRes.json<{
+      issue: { issueKey: string };
+      item: { linkedIssue: { issueKey: string } | null };
+    }>();
+    assert.equal(createFlowBody.issue.issueKey, 'FLOW-2');
+    assert.equal(createFlowBody.item.linkedIssue?.issueKey, 'FLOW-2');
+
+    const now = Date.now();
+    const mcpSecret = await generateAiConnectorSecret();
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-gh-mcp',
+        'GitHub MCP',
+        'mcp',
+        'global',
+        me.user.id,
+        mcpSecret.tokenPrefix,
+        mcpSecret.tokenHash,
+        JSON.stringify(['kanban:read', 'kanban:write']),
+        '[]',
+        'active',
+        me.user.id,
+        now,
+        now,
+      );
+
+    const mcpHeaders = {
+      authorization: `Bearer ${mcpSecret.rawToken}`,
+      'content-type': 'application/json',
+    };
+
+    const mcpLinkRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: mcpHeaders,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'github_link_issue_or_pr',
+            arguments: {
+              projectKey: 'FLOW',
+              repoFullName: 'inovacode/inova-flow',
+              kind: 'issue',
+              number: 77,
+              title: 'Melhorar filtros de PR',
+              state: 'open',
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const mcpLinkRpc = await mcpLinkRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(mcpLinkRpc.result.isError, undefined);
+    const mcpLinkData = JSON.parse(mcpLinkRpc.result.content[0]?.text ?? '{}') as {
+      item: { id: string };
+    };
+
+    const mcpCreateIssueRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: mcpHeaders,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'github_create_flow_issue_from_github',
+            arguments: {
+              linkId: mcpLinkData.item.id,
+              type: 'story',
+              priority: 'medium',
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const mcpCreateIssueRpc = await mcpCreateIssueRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(mcpCreateIssueRpc.result.isError, undefined);
+    const mcpCreateIssueData = JSON.parse(mcpCreateIssueRpc.result.content[0]?.text ?? '{}') as {
+      issue: { issueKey: string };
+    };
+    assert.equal(mcpCreateIssueData.issue.issueKey, 'FLOW-3');
+
+    const mcpListRes = await testApp.fetch(
+      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+        method: 'POST',
+        headers: mcpHeaders,
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: {
+            name: 'github_list_project_items',
+            arguments: { projectKey: 'FLOW' },
+          },
+        }),
+      }),
+      env,
+    );
+    const mcpListRpc = await mcpListRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(mcpListRpc.result.isError, undefined);
+    const mcpListData = JSON.parse(mcpListRpc.result.content[0]?.text ?? '{}') as {
+      repos: Array<{ id: string }>;
+      items: Array<{ number: number }>;
+    };
+    assert.equal(mcpListData.repos.length, 1);
+    assert.equal(mcpListData.items.length, 3);
   });
 });

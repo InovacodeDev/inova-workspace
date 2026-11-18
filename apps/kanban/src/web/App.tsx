@@ -4,6 +4,7 @@ import {
   ChartBar,
   FolderPlus,
   Gear,
+  GithubLogo,
   Kanban,
   List,
   ListBullets,
@@ -19,6 +20,7 @@ import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { BacklogAndSprintsView } from './components/BacklogAndSprintsView';
 import { BoardView } from './components/BoardView';
 import { BrandLogo } from './components/BrandLogo';
+import { GithubIntegrationView } from './components/GithubIntegrationView';
 import { IssueDetailModal } from './components/IssueDetailModal';
 import { IssueListView } from './components/IssueListView';
 import { MetricsView } from './components/MetricsView';
@@ -133,7 +135,7 @@ export function App() {
         await loadProjectData(firstId, '');
       }
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaKanban.');
+      setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaFlow.');
     }
   }, [loadProjectData, loadProjects]);
 
@@ -204,7 +206,7 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas p-6">
         <div className="w-full max-w-[440px] space-y-4 rounded-[14px] border border-border-default bg-bg-surface p-6 shadow-e2">
           <BrandLogo />
-          <h1 className="text-heading-md text-text-primary">Falha ao acessar InovaKanban</h1>
+          <h1 className="text-heading-md text-text-primary">Falha ao acessar InovaFlow</h1>
           <p className="text-body-md text-danger-fg">{loadError}</p>
           <Button variant="primary" onClick={() => void loadBootstrap()}>
             Tentar novamente
@@ -217,7 +219,7 @@ export function App() {
   if (!me) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas text-body-md text-text-secondary">
-        Carregando InovaKanban...
+        Carregando InovaFlow...
       </div>
     );
   }
@@ -227,10 +229,10 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas p-6">
         <div className="w-full max-w-[460px] space-y-4 rounded-[14px] border border-border-default bg-bg-surface p-6 shadow-e2">
           <BrandLogo />
-          <h1 className="text-heading-md text-text-primary">Módulo InovaKanban desativado</h1>
+          <h1 className="text-heading-md text-text-primary">Módulo InovaFlow desativado</h1>
           <p className="text-body-sm text-text-secondary">
-            O acesso ao InovaKanban está bloqueado para {me.user.email}. Solicite a liberação da
-            flag <code className="text-mono-sm">kanban</code> no painel InovaAdmin.
+            O acesso ao InovaFlow está bloqueado para {me.user.email}. Solicite a liberação da flag{' '}
+            <code className="text-mono-sm">kanban</code> no painel InovaAdmin.
           </p>
           <div className="flex gap-2">
             <a
@@ -282,12 +284,13 @@ export function App() {
           )}
         </div>
 
-        <nav aria-label="Visões do InovaKanban" className="space-y-1">
+        <nav aria-label="Visões do InovaFlow" className="space-y-1">
           {(
             [
               { id: 'board', label: 'Quadro Ágil', icon: <Kanban size={19} /> },
               { id: 'backlog', label: 'Backlog & Sprints', icon: <ListDashes size={19} /> },
               { id: 'list', label: 'Lista YouTrack', icon: <ListBullets size={19} /> },
+              { id: 'github', label: 'GitHub & PRs', icon: <GithubLogo size={19} /> },
               { id: 'metrics', label: 'Relatórios', icon: <ChartBar size={19} /> },
               { id: 'settings', label: 'Configurações', icon: <Gear size={19} /> },
             ] as const
@@ -336,7 +339,7 @@ export function App() {
               rel="noreferrer"
               className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
             >
-              <span>InovaDocs</span>
+              <span>InovaAtlas</span>
               <ArrowSquareOut size={14} />
             </a>
           )}
@@ -501,6 +504,14 @@ export function App() {
               onApplyQueryFilter={setSearchQuery}
               onOpenIssue={setSelectedIssueId}
               onRefresh={refreshActiveProject}
+              onShowToast={showToast}
+            />
+          ) : section === 'github' ? (
+            <GithubIntegrationView
+              project={activeProject}
+              issues={issues}
+              onOpenIssue={setSelectedIssueId}
+              onRefreshProject={refreshActiveProject}
               onShowToast={showToast}
             />
           ) : section === 'metrics' ? (

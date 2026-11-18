@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowSquareOut,
   ChatCircleText,
   ClockCounterClockwise,
   Copy,
   FloppyDisk,
+  GitCommit,
   GitFork,
+  GitMerge,
+  GitPullRequest,
+  GithubLogo,
+  LinkSimple,
+  LinkSimpleBreak,
   Plus,
   Tag,
   Terminal,
@@ -26,6 +33,7 @@ import {
   TextField,
 } from './UiPrimitives';
 import type {
+  GithubLinkItem,
   IssuePriority,
   IssueStatus,
   IssueType,
@@ -34,6 +42,7 @@ import type {
   KanbanProjectItem,
   KanbanSprintItem,
   ToastInput,
+  ToneKind,
   UserSummary,
 } from './types';
 
@@ -73,6 +82,26 @@ const POINTS_OPTIONS = [
   { value: '21', label: '21 pts' },
 ];
 
+const GH_KIND_OPTIONS: ReadonlyArray<{ value: 'pull_request' | 'issue'; label: string }> = [
+  { value: 'pull_request', label: 'Pull Request' },
+  { value: 'issue', label: 'Issue GitHub' },
+];
+
+const GH_STATE_OPTIONS: ReadonlyArray<{ value: 'open' | 'closed' | 'merged'; label: string }> = [
+  { value: 'open', label: 'Aberto' },
+  { value: 'merged', label: 'Mergeado' },
+  { value: 'closed', label: 'Fechado' },
+];
+
+function getGithubBadgeMeta(state: GithubLinkItem['state']): {
+  label: string;
+  tone: ToneKind;
+} {
+  if (state === 'merged') return { label: 'Merged', tone: 'primary' };
+  if (state === 'closed') return { label: 'Fechado', tone: 'secondary' };
+  return { label: 'Aberto', tone: 'success' };
+}
+
 export function IssueDetailModal({
   issueId,
   project,
@@ -107,6 +136,14 @@ export function IssueDetailModal({
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [commentBody, setCommentBody] = useState('');
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [ghLinkFormOpen, setGhLinkFormOpen] = useState(false);
+  const [ghRepo, setGhRepo] = useState('');
+  const [ghKind, setGhKind] = useState<'pull_request' | 'issue'>('pull_request');
+  const [ghNumber, setGhNumber] = useState('');
+  const [ghState, setGhState] = useState<'open' | 'closed' | 'merged'>('open');
+  const [ghTitle, setGhTitle] = useState('');
+  const [ghBranch, setGhBranch] = useState('');
+  const [ghSubmitting, setGhSubmitting] = useState(false);
 
   const syncFromDetail = useCallback((res: KanbanIssueDetailResponse) => {
     setDetail(res);
@@ -120,6 +157,7 @@ export function IssueDetailModal({
     setSprintId(res.issue.sprintId ?? '');
     setParentId(res.issue.parentId ?? '');
     setLabels(res.issue.labels);
+    setGhLinkFormOpen(false);
   }, []);
 
   const loadIssue = useCallback(
@@ -261,6 +299,66 @@ export function IssueDetailModal({
     } catch (err: unknown) {
       onShowToast({
         text: err instanceof Error ? err.message : 'Erro ao remover issue.',
+        tone: 'error',
+      });
+    }
+  };
+
+  const handleAddGithubLink = async () => {
+    if (!detail) return;
+    const parsedNumber = Number.parseInt(ghNumber.trim(), 10);
+    if (!ghRepo.trim() || Number.isNaN(parsedNumber) || parsedNumber < 1 || !ghTitle.trim()) {
+      onShowToast({
+        text: 'Informe repositório (owner/repo), número válido e título do item GitHub.',
+        tone: 'error',
+      });
+      return;
+    }
+    setGhSubmitting(true);
+    try {
+      await apiFetch(`/api/v1/projects/${project.id}/github/links`, {
+        method: 'POST',
+        body: JSON.stringify({
+          repoFullName: ghRepo.trim(),
+          kind: ghKind,
+          number: parsedNumber,
+          title: ghTitle.trim(),
+          state: ghKind === 'issue' && ghState === 'merged' ? 'closed' : ghState,
+          branchName: ghBranch.trim() || null,
+          issueId: detail.issue.id,
+        }),
+      });
+      setGhRepo('');
+      setGhNumber('');
+      setGhTitle('');
+      setGhBranch('');
+      setGhLinkFormOpen(false);
+      await loadIssue(detail.issue.id);
+      await onChanged();
+      onShowToast({ text: 'Item do GitHub vinculado à tarefa.' });
+    } catch (err: unknown) {
+      onShowToast({
+        text: err instanceof Error ? err.message : 'Erro ao vincular item do GitHub.',
+        tone: 'error',
+      });
+    } finally {
+      setGhSubmitting(false);
+    }
+  };
+
+  const handleUnlinkGithub = async (linkId: string) => {
+    if (!detail) return;
+    try {
+      await apiFetch(`/api/v1/github/links/${linkId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ issueId: null }),
+      });
+      await loadIssue(detail.issue.id);
+      await onChanged();
+      onShowToast({ text: 'Vínculo com o GitHub removido desta tarefa.' });
+    } catch (err: unknown) {
+      onShowToast({
+        text: err instanceof Error ? err.message : 'Erro ao desvincular item do GitHub.',
         tone: 'error',
       });
     }
@@ -437,6 +535,155 @@ export function IssueDetailModal({
                       <span>Criar</span>
                     </Button>
                   </div>
+                )}
+              </div>
+
+              <div className="space-y-2.5 rounded-[12px] border border-border-default bg-bg-sunken/50 p-3.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <GithubLogo size={16} className="text-primary-fill" />
+                    <h3 className="text-label-md text-text-primary">
+                      GitHub — Issues & Pull Requests ({(detail.githubLinks ?? []).length})
+                    </h3>
+                  </div>
+                  {detail.canEdit && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setGhLinkFormOpen((prev) => !prev)}
+                    >
+                      <LinkSimple size={14} />
+                      <span>{ghLinkFormOpen ? 'Fechar' : 'Vincular PR / Issue'}</span>
+                    </Button>
+                  )}
+                </div>
+
+                {ghLinkFormOpen && detail.canEdit && (
+                  <div className="space-y-2 rounded-[10px] border border-border-subtle bg-bg-surface p-3">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <TextField
+                        label="Repositório"
+                        placeholder="owner/repo"
+                        value={ghRepo}
+                        onChange={(e) => setGhRepo(e.target.value)}
+                      />
+                      <SelectField
+                        label="Tipo"
+                        value={ghKind}
+                        options={GH_KIND_OPTIONS}
+                        onChange={setGhKind}
+                      />
+                      <TextField
+                        label="Número #"
+                        type="number"
+                        min={1}
+                        placeholder="42"
+                        value={ghNumber}
+                        onChange={(e) => setGhNumber(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div className="sm:col-span-2">
+                        <TextField
+                          label="Título no GitHub"
+                          placeholder={`${detail.issue.issueKey}: descrição do PR ou issue`}
+                          value={ghTitle}
+                          onChange={(e) => setGhTitle(e.target.value)}
+                        />
+                      </div>
+                      <SelectField
+                        label="Estado"
+                        value={ghState}
+                        options={GH_STATE_OPTIONS}
+                        onChange={setGhState}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+                      <div className="flex-1">
+                        <TextField
+                          label="Branch (opcional)"
+                          placeholder={`feat/${detail.issue.issueKey.toLowerCase()}-oauth`}
+                          value={ghBranch}
+                          onChange={(e) => setGhBranch(e.target.value)}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        disabled={ghSubmitting}
+                        onClick={() => void handleAddGithubLink()}
+                      >
+                        <LinkSimple size={14} />
+                        <span>{ghSubmitting ? 'Vinculando...' : 'Salvar vínculo'}</span>
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {(detail.githubLinks ?? []).length === 0 ? (
+                  <p className="text-body-sm text-text-secondary">
+                    Nenhum Pull Request ou Issue do GitHub vinculado a esta tarefa.
+                  </p>
+                ) : (
+                  <ul className="space-y-1.5">
+                    {(detail.githubLinks ?? []).map((link) => {
+                      const badge = getGithubBadgeMeta(link.state);
+                      return (
+                        <li
+                          key={link.id}
+                          className="flex items-center justify-between gap-2 rounded-[8px] border border-border-subtle bg-bg-surface px-3 py-2"
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-2">
+                            {link.kind === 'pull_request' ? (
+                              link.state === 'merged' ? (
+                                <GitMerge size={15} className="shrink-0 text-primary-fill" />
+                              ) : (
+                                <GitPullRequest size={15} className="shrink-0 text-primary-fill" />
+                              )
+                            ) : (
+                              <GitCommit size={15} className="shrink-0 text-text-secondary" />
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-mono-sm text-text-secondary">
+                                  {link.repoFullName}#{link.number}
+                                </span>
+                                <LabelChip name={badge.label} tone={badge.tone} />
+                                {link.branchName && (
+                                  <span className="truncate rounded-[4px] bg-bg-sunken px-1.5 py-0.5 text-mono-sm text-text-tertiary">
+                                    {link.branchName}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="truncate text-body-sm text-text-primary">
+                                {link.title}
+                              </p>
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            <a
+                              href={link.htmlUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Abrir ${link.repoFullName}#${link.number} no GitHub`}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-text-secondary hover:bg-bg-hover hover:text-text-primary"
+                            >
+                              <ArrowSquareOut size={14} />
+                            </a>
+                            {detail.canEdit && (
+                              <IconButton
+                                label={`Desvincular ${link.repoFullName}#${link.number}`}
+                                size="sm"
+                                onClick={() => void handleUnlinkGithub(link.id)}
+                              >
+                                <LinkSimpleBreak size={14} />
+                              </IconButton>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 )}
               </div>
 

@@ -1,6 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import type { AppDb } from '@inovamail/db';
 import {
+  aiConnectors,
   kanbanColumns,
   kanbanIssueActivities,
   kanbanIssues,
@@ -8,7 +9,7 @@ import {
   kanbanProjects,
   kanbanSprints,
 } from '@inovamail/db';
-import type { IssueStatus, ProjectRole, UserRecord } from './types.ts';
+import type { AiConnectorContext, IssueStatus, ProjectRole, UserRecord } from './types.ts';
 
 export interface DefaultColumnDefinition {
   statusKey: IssueStatus;
@@ -67,7 +68,16 @@ export async function resolveProjectAccess(
   db: AppDb,
   projectId: string,
   user: UserRecord,
+  aiConnector?: AiConnectorContext | null,
 ): Promise<ResolvedProjectAccess | null> {
+  if (
+    aiConnector &&
+    aiConnector.projectIds.length > 0 &&
+    !aiConnector.projectIds.includes(projectId)
+  ) {
+    return null;
+  }
+
   const project = await db
     .select()
     .from(kanbanProjects)
@@ -94,6 +104,10 @@ export async function resolveProjectAccess(
     };
   }
 
+  if (aiConnector?.mode === 'user' && !membership && project.leadUserId !== user.id) {
+    return null;
+  }
+
   return {
     project,
     membershipRole,
@@ -101,6 +115,28 @@ export async function resolveProjectAccess(
     canEdit: membershipRole !== 'viewer',
     canAdmin: membershipRole === 'lead' || project.leadUserId === user.id,
   };
+}
+
+export async function appendProjectToRestrictedConnector(
+  db: AppDb,
+  aiConnector: AiConnectorContext | null | undefined,
+  projectId: string,
+): Promise<void> {
+  if (!aiConnector || aiConnector.projectIds.length === 0) {
+    return;
+  }
+  if (aiConnector.projectIds.includes(projectId)) {
+    return;
+  }
+  const nextProjectIds = [...aiConnector.projectIds, projectId];
+  await db
+    .update(aiConnectors)
+    .set({
+      projectIdsJson: JSON.stringify(nextProjectIds),
+      updatedAt: new Date(),
+    })
+    .where(eq(aiConnectors.id, aiConnector.id));
+  aiConnector.projectIds = nextProjectIds;
 }
 
 export async function hasCycleInIssueTree(

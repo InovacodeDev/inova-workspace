@@ -1,5 +1,5 @@
 import type { AccessIdentity, verifyAccessToken } from '@inovamail/auth';
-import type { users } from '@inovamail/db';
+import type { AiConnectorMode, AiConnectorScope, users } from '@inovamail/db';
 
 export interface WorkerEnv extends Env {
   CF_ACCESS_AUD?: string;
@@ -20,10 +20,19 @@ export type IssueType = 'epic' | 'story' | 'task' | 'bug' | 'subtask';
 
 export type ProjectRole = 'lead' | 'member' | 'viewer';
 
+export interface AiConnectorContext {
+  id: string;
+  name: string;
+  mode: AiConnectorMode;
+  scopes: AiConnectorScope[];
+  projectIds: string[];
+}
+
 export interface AppVariables {
   identity: AccessIdentity;
   currentUser: UserRecord;
   enabledFeatures: string[];
+  aiConnector?: AiConnectorContext | null;
 }
 
 export interface HonoAppContext {

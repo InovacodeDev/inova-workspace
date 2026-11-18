@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import {
   createDb,
+  githubIssueLinks,
   kanbanIssueActivities,
   kanbanIssueComments,
   kanbanIssues,
@@ -111,7 +112,7 @@ export function createIssuesRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('projectId');
 
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -288,7 +289,7 @@ export function createIssuesRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('projectId');
 
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -431,12 +432,17 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
 
-    const [parentRow, subtaskRows, commentRows, activityRows] = await Promise.all([
+    const [parentRow, subtaskRows, commentRows, activityRows, githubLinkRows] = await Promise.all([
       issue.parentId
         ? db.select().from(kanbanIssues).where(eq(kanbanIssues.id, issue.parentId)).get()
         : Promise.resolve(undefined),
@@ -457,6 +463,12 @@ export function createIssuesRoutes() {
         .from(kanbanIssueActivities)
         .where(eq(kanbanIssueActivities.issueId, issueId))
         .orderBy(desc(kanbanIssueActivities.createdAt))
+        .all(),
+      db
+        .select()
+        .from(githubIssueLinks)
+        .where(eq(githubIssueLinks.issueId, issueId))
+        .orderBy(desc(githubIssueLinks.updatedAt))
         .all(),
     ]);
 
@@ -531,6 +543,22 @@ export function createIssuesRoutes() {
         toValue: act.toValue,
         createdAt: act.createdAt.toISOString(),
       })),
+      githubLinks: githubLinkRows.map((link) => ({
+        id: link.id,
+        projectId: link.projectId,
+        issueId: link.issueId,
+        repoFullName: link.repoFullName,
+        kind: link.kind,
+        number: link.number,
+        title: link.title,
+        htmlUrl: link.htmlUrl,
+        state: link.state,
+        authorLogin: link.authorLogin,
+        branchName: link.branchName,
+        syncedAt: link.syncedAt.toISOString(),
+        createdAt: link.createdAt.toISOString(),
+        updatedAt: link.updatedAt.toISOString(),
+      })),
     });
   });
 
@@ -550,7 +578,12 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access || !access.canEdit) {
       return c.json({ error: 'Sem permissão para editar issues neste projeto.' }, 403);
     }
@@ -738,7 +771,12 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access || !access.canEdit) {
       return c.json({ error: 'Sem permissão para executar comandos neste projeto.' }, 403);
     }
@@ -909,7 +947,12 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access || !access.canEdit) {
       return c.json({ error: 'Sem permissão para remover issue.' }, 403);
     }
@@ -952,7 +995,12 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -1007,7 +1055,12 @@ export function createIssuesRoutes() {
       return c.json({ error: 'Issue não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, issue.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      issue.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     const canDelete =
       comment.authorId === currentUser.id || access?.canAdmin || currentUser.role === 'admin';
     if (!canDelete) {
@@ -1023,7 +1076,7 @@ export function createIssuesRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('projectId');
 
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }

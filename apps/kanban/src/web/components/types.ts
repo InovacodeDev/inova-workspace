@@ -16,7 +16,7 @@ export type IssueType = 'epic' | 'story' | 'task' | 'bug' | 'subtask';
 
 export type SprintStatus = 'planned' | 'active' | 'completed';
 
-export type KanbanSection = 'board' | 'backlog' | 'list' | 'metrics' | 'settings';
+export type KanbanSection = 'board' | 'backlog' | 'list' | 'github' | 'metrics' | 'settings';
 
 export interface ToastInput {
   text: string;
@@ -160,6 +160,57 @@ export interface KanbanIssueActivityItem {
   createdAt: string;
 }
 
+export interface GithubRepoItem {
+  id: string;
+  projectId: string;
+  connectionId: string | null;
+  repoFullName: string;
+  repoUrl: string;
+  defaultBranch: string;
+  autoLinkByKey: boolean;
+  autoMoveStatus: boolean;
+  lastSyncedAt: string | null;
+  createdAt: string;
+}
+
+export interface GithubConnectionSummary {
+  id: string;
+  name: string;
+  ownerLogin: string;
+  status: 'active' | 'disabled';
+}
+
+export interface GithubLinkItem {
+  id: string;
+  projectId: string;
+  issueId: string | null;
+  linkedIssue?: {
+    id: string;
+    issueKey: string;
+    title: string;
+    status: IssueStatus;
+    type: IssueType;
+    priority: IssuePriority;
+  } | null;
+  repoFullName: string;
+  kind: 'issue' | 'pull_request';
+  number: number;
+  title: string;
+  htmlUrl: string;
+  state: 'open' | 'closed' | 'merged';
+  authorLogin: string;
+  branchName: string | null;
+  syncedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectGithubData {
+  repos: GithubRepoItem[];
+  connections: GithubConnectionSummary[];
+  items: GithubLinkItem[];
+}
+
 export interface KanbanIssueDetailResponse {
   issue: KanbanIssueItem;
   canEdit: boolean;
@@ -167,6 +218,7 @@ export interface KanbanIssueDetailResponse {
   subtasks: KanbanIssueItem[];
   comments: KanbanIssueCommentItem[];
   activities: KanbanIssueActivityItem[];
+  githubLinks?: GithubLinkItem[];
 }
 
 export interface KanbanMetricsResponse {

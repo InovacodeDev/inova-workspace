@@ -2,7 +2,9 @@ import { Hono } from 'hono';
 import { createDb } from '@inovamail/db';
 import { ensureInitialKanbanSeed, serializeUserSummary } from './server/access.ts';
 import { createKanbanAuthMiddleware, isLocalDevRequest } from './server/authMiddleware.ts';
+import { createGithubRoutes } from './server/routes-github.ts';
 import { createIssuesRoutes } from './server/routes-issues.ts';
+import { createMcpRoutes } from './server/routes-mcp.ts';
 import { createProjectsRoutes } from './server/routes-projects.ts';
 import { createSprintsRoutes } from './server/routes-sprints.ts';
 import type { AppOptions, HonoAppContext, WorkerEnv } from './server/types.ts';
@@ -47,6 +49,8 @@ function createApp(options: AppOptions = {}) {
   instance.route('/api/v1', createProjectsRoutes());
   instance.route('/api/v1', createSprintsRoutes());
   instance.route('/api/v1', createIssuesRoutes());
+  instance.route('/api/v1', createGithubRoutes());
+  instance.route('/api/v1', createMcpRoutes());
 
   instance.all('/api/*', (c) => {
     return c.json({ error: 'Not found' }, 404);

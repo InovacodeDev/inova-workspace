@@ -3,8 +3,11 @@ import type { MiddlewareHandler } from 'hono';
 import { AccessAuthError, extractAccessToken, verifyAccessToken } from '@inovamail/auth';
 import type { AccessIdentity } from '@inovamail/auth';
 import {
+  authenticateAiConnectorToken,
   calendars,
   createDb,
+  extractAiConnectorToken,
+  hasConnectorScope,
   listEffectiveFeaturesForUser,
   recordAuditLog,
   userSettings,
@@ -120,6 +123,84 @@ export function createKanbanAuthMiddleware(
       return;
     }
 
+    if (c.req.method === 'OPTIONS' && c.req.path === '/api/v1/mcp') {
+      return new Response(null, {
+        status: 204,
+        headers: {
+          'access-control-allow-origin': '*',
+          'access-control-allow-methods': 'GET, POST, OPTIONS',
+          'access-control-allow-headers':
+            'Content-Type, Authorization, X-Inova-Ai-Key, Mcp-Session-Id',
+        },
+      });
+    }
+
+    const rawConnectorToken = extractAiConnectorToken(c.req.raw.headers);
+    if (rawConnectorToken) {
+      const db = createDb(c.env.DB);
+      const auth = await authenticateAiConnectorToken(db, rawConnectorToken);
+      if (!auth.ok) {
+        await recordAuditLog(db, {
+          action: 'kanban.auth.denied',
+          targetType: 'kanban_api',
+          targetId: c.req.path,
+          status: 'failure',
+          metadata: {
+            reason: auth.code,
+            method: c.req.method,
+            path: c.req.path,
+            httpStatus: auth.status,
+          },
+          ...getRequestAuditContext(c.req.raw.headers),
+        });
+        return c.json({ error: auth.message, code: auth.code }, auth.status);
+      }
+
+      if (c.req.path !== '/api/v1/mcp' && c.req.path !== '/api/v1/me') {
+        const requiredScope =
+          c.req.method === 'GET' || c.req.method === 'HEAD' ? 'kanban:read' : 'kanban:write';
+        if (!hasConnectorScope(auth.scopes, requiredScope)) {
+          await recordAuditLog(db, {
+            actorUserId: auth.effectiveUser.id,
+            actorEmail: auth.effectiveUser.email,
+            action: 'kanban.auth.denied',
+            targetType: 'kanban_api',
+            targetId: c.req.path,
+            status: 'failure',
+            metadata: {
+              reason: 'insufficient_scope',
+              requiredScope,
+              connectorId: auth.connector.id,
+              method: c.req.method,
+              path: c.req.path,
+              httpStatus: 403,
+            },
+            ...getRequestAuditContext(c.req.raw.headers),
+          });
+          return c.json(
+            { error: 'Escopo insuficiente no conector de IA.', code: 'insufficient_scope' },
+            403,
+          );
+        }
+      }
+
+      c.set('identity', {
+        email: auth.effectiveUser.email,
+        subject: `ai_connector:${auth.connector.id}`,
+      });
+      c.set('currentUser', auth.effectiveUser);
+      c.set('enabledFeatures', ['kanban', 'docs', 'mail', 'calendar', 'drive']);
+      c.set('aiConnector', {
+        id: auth.connector.id,
+        name: auth.connector.name,
+        mode: auth.connector.mode,
+        scopes: auth.scopes,
+        projectIds: auth.projectIds,
+      });
+      await next();
+      return;
+    }
+
     let identity: AccessIdentity;
     if (isLocalDevRequest(c.env, c.req.url)) {
       const localEmail = (c.env.LOCAL_DEV_USER_EMAIL ?? `admin@${c.env.ALLOWED_EMAIL_DOMAIN}`)
@@ -196,7 +277,7 @@ export function createKanbanAuthMiddleware(
     if (c.req.path !== '/api/v1/me' && !enabledFeatures.includes('kanban')) {
       return c.json(
         {
-          error: 'Módulo InovaKanban desativado para esta conta.',
+          error: 'Módulo InovaFlow desativado para esta conta.',
           code: 'feature_disabled',
         },
         403,
@@ -206,6 +287,7 @@ export function createKanbanAuthMiddleware(
     c.set('identity', identity);
     c.set('currentUser', user);
     c.set('enabledFeatures', enabledFeatures);
+    c.set('aiConnector', null);
     await next();
   };
 }

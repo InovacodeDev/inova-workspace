@@ -11,7 +11,12 @@ import {
   recordAuditLog,
   users,
 } from '@inovamail/db';
-import { DEFAULT_KANBAN_COLUMNS, resolveProjectAccess, serializeUserSummary } from './access.ts';
+import {
+  appendProjectToRestrictedConnector,
+  DEFAULT_KANBAN_COLUMNS,
+  resolveProjectAccess,
+  serializeUserSummary,
+} from './access.ts';
 import { getRequestAuditContext } from './authMiddleware.ts';
 import type { HonoAppContext } from './types.ts';
 
@@ -130,7 +135,26 @@ export function createProjectsRoutes() {
       issueStatsByProject.set(issue.projectId, stats);
     }
 
-    const projectsPayload = allProjects.map((proj) => {
+    const aiConnector = c.get('aiConnector');
+    const visibleProjects = allProjects.filter((proj) => {
+      if (
+        aiConnector &&
+        aiConnector.projectIds.length > 0 &&
+        !aiConnector.projectIds.includes(proj.id)
+      ) {
+        return false;
+      }
+      if (aiConnector?.mode === 'user' && currentUser.role !== 'admin') {
+        const projectMembers = membersByProject.get(proj.id) ?? [];
+        return (
+          proj.leadUserId === currentUser.id ||
+          projectMembers.some((m) => m.userId === currentUser.id)
+        );
+      }
+      return true;
+    });
+
+    const projectsPayload = visibleProjects.map((proj) => {
       const projectMembers = membersByProject.get(proj.id) ?? [];
       const myMember = projectMembers.find((item) => item.userId === currentUser.id);
       const canAdmin =
@@ -259,6 +283,7 @@ export function createProjectsRoutes() {
     ];
 
     await c.env.DB.batch(statements);
+    await appendProjectToRestrictedConnector(db, c.get('aiConnector'), projectId);
 
     await recordAuditLog(db, {
       actorUserId: currentUser.id,
@@ -321,7 +346,7 @@ export function createProjectsRoutes() {
     const db = createDb(c.env.DB);
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('id');
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -391,7 +416,7 @@ export function createProjectsRoutes() {
     const db = createDb(c.env.DB);
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('id');
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -452,7 +477,7 @@ export function createProjectsRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('id');
     const targetUserId = c.req.param('userId');
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }

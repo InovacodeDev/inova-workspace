@@ -31,7 +31,7 @@ export function createSprintsRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('projectId');
 
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -112,7 +112,7 @@ export function createSprintsRoutes() {
     const currentUser = c.get('currentUser');
     const projectId = c.req.param('projectId');
 
-    const access = await resolveProjectAccess(db, projectId, currentUser);
+    const access = await resolveProjectAccess(db, projectId, currentUser, c.get('aiConnector'));
     if (!access) {
       return c.json({ error: 'Projeto não encontrado.' }, 404);
     }
@@ -183,7 +183,12 @@ export function createSprintsRoutes() {
       return c.json({ error: 'Sprint não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, sprint.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      sprint.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access || !access.canEdit) {
       return c.json({ error: 'Sem permissão para iniciar sprint.' }, 403);
     }
@@ -261,7 +266,12 @@ export function createSprintsRoutes() {
       return c.json({ error: 'Sprint não encontrada.' }, 404);
     }
 
-    const access = await resolveProjectAccess(db, sprint.projectId, currentUser);
+    const access = await resolveProjectAccess(
+      db,
+      sprint.projectId,
+      currentUser,
+      c.get('aiConnector'),
+    );
     if (!access || !access.canEdit) {
       return c.json({ error: 'Sem permissão para concluir sprint.' }, 403);
     }
