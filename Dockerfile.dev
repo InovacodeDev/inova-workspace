@@ -10,6 +10,7 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/workspace/package.json apps/workspace/package.json
+COPY apps/admin/package.json apps/admin/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/calendar/package.json packages/calendar/package.json
 COPY packages/db/package.json packages/db/package.json
@@ -20,8 +21,8 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @inovamail/workspace cf-typegen
+RUN pnpm --filter @inovamail/workspace cf-typegen && pnpm --filter @inovamail/admin cf-typegen
 
-EXPOSE 8788
+EXPOSE 8788 8789
 
 CMD ["bash", "/app/scripts/docker-dev.sh"]

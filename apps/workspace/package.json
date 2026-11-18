@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite build && printf 'y\\n' | wrangler d1 migrations apply inovamail-db --local && wrangler dev --port 8788 --var LOCAL_DEV_AUTH:true --var LOCAL_DEV_USER_EMAIL:admin@inovacode.dev",
+    "dev": "vite build && printf 'y\\n' | wrangler d1 migrations apply inovacode --local && wrangler dev --port 8788 --var LOCAL_DEV_AUTH:true --var LOCAL_DEV_USER_EMAIL:admin@inovacode.dev",
     "build": "vite build && wrangler deploy --dry-run",
     "deploy": "vite build && wrangler deploy",
     "cf-typegen": "wrangler types",

@@ -4,8 +4,11 @@
   "packageManager": "pnpm@10.15.0",
   "scripts": {
     "dev": "pnpm --filter @inovamail/workspace dev",
+    "dev:admin": "pnpm --filter @inovamail/admin dev",
     "build": "pnpm --filter @inovamail/workspace build",
     "deploy": "pnpm --filter @inovamail/workspace run deploy",
+    "deploy:admin": "pnpm --filter @inovamail/admin run deploy",
+    "deploy:all": "pnpm --filter @inovamail/workspace run deploy && pnpm --filter @inovamail/admin run deploy",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint . --max-warnings 0",
     "format:check": "prettier --check .",

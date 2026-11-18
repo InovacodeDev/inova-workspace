@@ -90,6 +90,76 @@ Se todas as contagens forem iguais e `app_features` listar os cinco módulos, pu
 
 Se alguma contagem divergir, não publique os Workers e restaure a referência para `inovamail-db`.
 
+## Passo 6: Configurar Custom Domain e Cloudflare Access para `admin.inovacode.dev`
+
+ATENÇÃO: Não libere o domínio `@inovacode.dev` inteiro na política de acesso do InovaDash.
+
+1. Acesse o Cloudflare Dashboard e abra **Workers & Pages** -> `inovadash` -> **Settings** -> **Domains & Routes**.
+2. Clique em **Add** -> **Custom Domain** e informe `admin.inovacode.dev`.
+3. Acesse **Cloudflare Zero Trust** -> **Access** -> **Applications** e clique em **Add an application**.
+4. Selecione **Self-hosted** e configure o Application Domain como `admin.inovacode.dev`.
+5. Crie uma política com ação **Allow**.
+6. Adicione a regra **Include** -> **Emails** e liste apenas os e-mails dos administradores.
+7. Salve a aplicação e copie o valor de **Application Audience (AUD) Tag**.
+8. Confirme que `CF_TEAM_DOMAIN` em `apps/admin/wrangler.jsonc` aponta para `https://inovacode-dev.cloudflareaccess.com`.
+
+## Passo 7: Configurar o segredo `CF_ACCESS_AUD` no Worker `inovadash`
+
+Cada Worker valida um Audience próprio no Cloudflare Access.
+
+1. Execute o comando abaixo na raiz do monorepo:
+
+```bash
+pnpm --filter @inovamail/admin exec wrangler secret put CF_ACCESS_AUD
+```
+
+2. Cole o **Application Audience (AUD) Tag** da aplicação `admin.inovacode.dev` quando o Wrangler solicitar o valor.
+3. Confirme que o Worker `inovamail` mantém o próprio `CF_ACCESS_AUD` configurado para `mail.inovacode.dev`.
+
+## Passo 8: Publicar os Workers na ordem correta
+
+1. Confirme que as migrações `0000` a `0003` estão aplicadas no banco remoto `inovacode`.
+2. Confirme que `database_id` em `apps/workspace/wrangler.jsonc` e `apps/admin/wrangler.jsonc` aponta para `inovacode`.
+3. Publique o Worker `inovamail` primeiro:
+
+```bash
+pnpm run deploy
+```
+
+4. Publique o Worker `inovadash` em seguida:
+
+```bash
+pnpm run deploy:admin
+```
+
+5. Para deploys futuros após a publicação inicial, execute:
+
+```bash
+pnpm run deploy:all
+```
+
+## Passo 9: Validar integração OIDC e permissões de administrador
+
+O InovaDash autentica administradores pelo JWT do Cloudflare Access e pela tabela `users` (`role = 'admin'` e `status = 'active'`).
+O InovaDash não exige um cliente OIDC separado na tabela `oidc_clients`.
+
+Se clientes externos usam SSO via InovaMail, verifique os registros na tabela `oidc_clients` do banco `inovacode`:
+
+```bash
+wrangler d1 execute inovacode --remote --command="SELECT client_id, name, redirect_uris FROM oidc_clients ORDER BY name;"
+```
+
+## Passo 10: Checklist de verificação em produção
+
+Confirme todos os itens abaixo após publicar os dois Workers:
+
+- `GET https://mail.inovacode.dev/api/v1/health` retorna HTTP 200.
+- `GET https://admin.inovacode.dev/api/v1/health` retorna HTTP 200.
+- Usuário comum (`role = 'member'`) recebe bloqueio no Cloudflare Access ou HTTP 403 em `https://admin.inovacode.dev/api/v1/me`.
+- Administrador listado na política do Cloudflare Access abre `https://admin.inovacode.dev` sem erro de console.
+- Métricas, contas, caixas compartilhadas, feature flags e logs de auditoria carregam com dados do banco `inovacode`.
+- Alteração de feature flag em `https://admin.inovacode.dev` reflete em `enabledFeatures` de `https://mail.inovacode.dev/api/v1/me`.
+
 ## Pós-migração e limpeza
 
 ATENÇÃO: Remova `apps/workspace/backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
