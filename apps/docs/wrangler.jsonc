@@ -29,7 +29,7 @@
     },
   ],
   "vars": {
-    "APP_URL": "https://docs.inovacode.dev",
+    "APP_URL": "https://atlas.inovacode.dev",
     "ALLOWED_EMAIL_DOMAIN": "inovacode.dev",
     "CF_TEAM_DOMAIN": "https://inovacode-dev.cloudflareaccess.com",
   },

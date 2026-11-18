@@ -1333,7 +1333,7 @@ void describe('inovaadmin admin worker routes', async () => {
       endpoints: { mcpUrl: string; kanbanApiUrl: string };
     }>();
     assert.equal(listBody.connectors.length, 2);
-    assert.equal(listBody.endpoints.mcpUrl, 'https://kanban.inovacode.dev/api/v1/mcp');
+    assert.equal(listBody.endpoints.mcpUrl, 'https://flow.inovacode.dev/api/v1/mcp');
 
     const rotateRes = await testApp.fetch(
       new Request(

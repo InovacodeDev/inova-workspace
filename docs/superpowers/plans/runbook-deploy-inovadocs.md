@@ -23,7 +23,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 | ---------------------- | -------------------------------------------- |
 | Pacote                 | `@inovamail/docs`                            |
 | Worker                 | `inovadocs`                                  |
-| Domínio e `APP_URL`    | `https://docs.inovacode.dev`                 |
+| Domínio e `APP_URL`    | `https://atlas.inovacode.dev`                |
 | Domínio permitido      | `inovacode.dev`                              |
 | Time Cloudflare Access | `https://inovacode-dev.cloudflareaccess.com` |
 | Binding D1             | `DB` (`inovacode`)                           |
@@ -45,7 +45,7 @@ Abra `apps/docs/wrangler.jsonc` para leitura. Confirme os valores esperados na t
 | `d1_databases[0].migrations_dir` | `../../packages/db/drizzle/migrations`       |
 | `r2_buckets[0].binding`          | `BUCKET`                                     |
 | `r2_buckets[0].bucket_name`      | `inovamail-storage`                          |
-| `vars.APP_URL`                   | `https://docs.inovacode.dev`                 |
+| `vars.APP_URL`                   | `https://atlas.inovacode.dev`                |
 | `vars.ALLOWED_EMAIL_DOMAIN`      | `inovacode.dev`                              |
 | `vars.CF_TEAM_DOMAIN`            | `https://inovacode-dev.cloudflareaccess.com` |
 
@@ -86,7 +86,7 @@ Confirme a presença das sete tabelas abaixo no resultado:
 
 Acesse o painel Cloudflare Zero Trust do time `inovacode-dev`.
 
-- Crie uma aplicação `Self-hosted` para o domínio `docs.inovacode.dev`.
+- Crie uma aplicação `Self-hosted` para o domínio `atlas.inovacode.dev`.
 - Crie uma política `Allow` que libere apenas emails do domínio `@inovacode.dev`.
 - Copie o valor `Application Audience (AUD) Tag` da aplicação criada.
 
@@ -130,7 +130,7 @@ pnpm run deploy:docs
 Acesse o Worker `inovadocs` no painel Cloudflare Workers & Pages.
 
 - Abra `Settings` e selecione `Domains & Routes`.
-- Adicione `docs.inovacode.dev` em `Custom Domains`.
+- Adicione `atlas.inovacode.dev` em `Custom Domains`.
 - Aguarde a ativação do registro DNS e do certificado TLS.
 
 ## Passo 7: Validar a flag `docs` no InovaAdmin
@@ -145,12 +145,12 @@ Acesse `https://admin.inovacode.dev` com uma conta administradora.
 Verifique o endpoint de saúde do Worker publicado.
 
 ```bash
-curl -i https://docs.inovacode.dev/api/v1/health
+curl -i https://atlas.inovacode.dev/api/v1/health
 ```
 
 Confirme resposta HTTP `200`. Execute o checklist funcional abaixo no navegador:
 
-- Acesse `https://docs.inovacode.dev` e conclua o login no Cloudflare Access.
+- Acesse `https://atlas.inovacode.dev` e conclua o login no Cloudflare Access.
 - Confirme que a primeira chamada a `/api/v1/me` cria o espaço `GERAL` (`Documentação Geral`).
 - Confirme a presença das páginas iniciais `Boas-vindas ao InovaDocs` e `Guia de Arquitetura e Padrões`.
 - Crie uma página nova no espaço `GERAL`.

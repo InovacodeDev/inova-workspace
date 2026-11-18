@@ -89,7 +89,7 @@ function isSafeUrl(raw: string): boolean {
   if (!trimmed) return false;
   if (trimmed.startsWith('#')) return true;
   try {
-    const parsed = new URL(trimmed, 'https://docs.inovacode.dev');
+    const parsed = new URL(trimmed, 'https://atlas.inovacode.dev');
     return ['http:', 'https:', 'mailto:'].includes(parsed.protocol);
   } catch {
     return false;

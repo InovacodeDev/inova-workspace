@@ -177,7 +177,7 @@ function createMockEnv(d1: D1Database, overrides: Partial<KanbanTestEnv> = {}): 
     ASSETS: {
       fetch: () => Promise.resolve(new Response('ok')),
     } as unknown as Fetcher,
-    APP_URL: 'https://kanban.inovacode.dev',
+    APP_URL: 'https://flow.inovacode.dev',
     ALLOWED_EMAIL_DOMAIN: 'inovacode.dev',
     CF_TEAM_DOMAIN: 'https://inovacode-dev.cloudflareaccess.com',
     ...overrides,
@@ -242,7 +242,7 @@ void describe('inovakanban worker routes', async () => {
   await it('returns public health payload on GET /api/v1/health', async () => {
     const { d1 } = createSqliteD1();
     const response = await app.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/health'),
+      new Request('https://flow.inovacode.dev/api/v1/health'),
       createMockEnv(d1),
     );
     assert.equal(response.status, 200);
@@ -256,14 +256,14 @@ void describe('inovakanban worker routes', async () => {
     const env = createMockEnv(d1, { CF_ACCESS_AUD: 'kanban-aud-test' });
 
     const unauth = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects'),
+      new Request('https://flow.inovacode.dev/api/v1/projects'),
       env,
     );
     assert.equal(unauth.status, 401);
 
     const adminToken = await signToken('admin@inovacode.dev');
     const adminMe = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', {
+      new Request('https://flow.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': adminToken },
       }),
       env,
@@ -272,7 +272,7 @@ void describe('inovakanban worker routes', async () => {
 
     const memberToken = await signToken('dev@inovacode.dev');
     const memberMeRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', {
+      new Request('https://flow.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -286,7 +286,7 @@ void describe('inovakanban worker routes', async () => {
       .run('ov-kanban-deny', memberMe.user.id, 'kanban', 0, Date.now());
 
     const blockedFeatureRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -297,7 +297,7 @@ void describe('inovakanban worker routes', async () => {
 
     sqlite.prepare('UPDATE users SET status = ? WHERE id = ?').run('disabled', memberMe.user.id);
     const disabledRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', {
+      new Request('https://flow.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -330,17 +330,17 @@ void describe('inovakanban worker routes', async () => {
     };
 
     await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: adminHeaders }),
+      new Request('https://flow.inovacode.dev/api/v1/me', { headers: adminHeaders }),
       env,
     );
     const viewerMeRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: viewerHeaders }),
+      new Request('https://flow.inovacode.dev/api/v1/me', { headers: viewerHeaders }),
       env,
     );
     const viewerMe = await viewerMeRes.json<{ user: { id: string } }>();
 
     const createProjRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
@@ -359,7 +359,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(createdProj.project.columns.length, 5);
 
     const dupProjRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ key: 'DEV', name: 'Duplicado' }),
@@ -369,19 +369,16 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(dupProjRes.status, 409);
 
     await testApp.fetch(
-      new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/members`,
-        {
-          method: 'POST',
-          headers: adminHeaders,
-          body: JSON.stringify({ userId: viewerMe.user.id, role: 'viewer' }),
-        },
-      ),
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/members`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ userId: viewerMe.user.id, role: 'viewer' }),
+      }),
       env,
     );
 
     const viewerCreateIssue = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
         method: 'POST',
         headers: viewerHeaders,
         body: JSON.stringify({ title: 'Bloqueado para viewer' }),
@@ -391,34 +388,28 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(viewerCreateIssue.status, 403);
 
     const sprint1Res = await testApp.fetch(
-      new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`,
-        {
-          method: 'POST',
-          headers: adminHeaders,
-          body: JSON.stringify({ name: 'Sprint 1', goal: 'Entregar MVP' }),
-        },
-      ),
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ name: 'Sprint 1', goal: 'Entregar MVP' }),
+      }),
       env,
     );
     assert.equal(sprint1Res.status, 201);
     const sprint1 = await sprint1Res.json<{ sprint: { id: string } }>();
 
     const sprint2Res = await testApp.fetch(
-      new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`,
-        {
-          method: 'POST',
-          headers: adminHeaders,
-          body: JSON.stringify({ name: 'Sprint 2' }),
-        },
-      ),
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/sprints`, {
+        method: 'POST',
+        headers: adminHeaders,
+        body: JSON.stringify({ name: 'Sprint 2' }),
+      }),
       env,
     );
     const sprint2 = await sprint2Res.json<{ sprint: { id: string } }>();
 
     const startSprint1 = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/start`, {
+      new Request(`https://flow.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/start`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({}),
@@ -428,7 +419,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(startSprint1.status, 200);
 
     const startSprint2Conflict = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint2.sprint.id}/start`, {
+      new Request(`https://flow.inovacode.dev/api/v1/sprints/${sprint2.sprint.id}/start`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({}),
@@ -438,7 +429,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(startSprint2Conflict.status, 409);
 
     const issue1Res = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
@@ -456,7 +447,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(issue1.issue.issueKey, 'DEV-1');
 
     const issue2Res = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
@@ -474,7 +465,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(issue2.issue.issueKey, 'DEV-2');
 
     const cycleRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
+      new Request(`https://flow.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
         method: 'PATCH',
         headers: adminHeaders,
         body: JSON.stringify({ parentId: issue2.issue.id }),
@@ -484,7 +475,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(cycleRes.status, 400);
 
     const cmdRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}/command`, {
+      new Request(`https://flow.inovacode.dev/api/v1/issues/${issue1.issue.id}/command`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
@@ -504,7 +495,7 @@ void describe('inovakanban worker routes', async () => {
 
     const searchRes = await testApp.fetch(
       new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues?q=${encodeURIComponent(
+        `https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/issues?q=${encodeURIComponent(
           'status:in_progress priority:critical label:urgente assignee:me',
         )}`,
         { headers: adminHeaders },
@@ -517,7 +508,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(searchBody.issues[0]?.id, issue1.issue.id);
 
     const doneRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue2.issue.id}`, {
+      new Request(`https://flow.inovacode.dev/api/v1/issues/${issue2.issue.id}`, {
         method: 'PATCH',
         headers: adminHeaders,
         body: JSON.stringify({ status: 'done' }),
@@ -529,7 +520,7 @@ void describe('inovakanban worker routes', async () => {
     assert.ok(doneBody.issue.resolvedAt);
 
     const completeSprintRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/complete`, {
+      new Request(`https://flow.inovacode.dev/api/v1/sprints/${sprint1.sprint.id}/complete`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ rolloverSprintId: sprint2.sprint.id }),
@@ -545,7 +536,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(completeBody.rolledOverIssues, 1);
 
     const detailRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
+      new Request(`https://flow.inovacode.dev/api/v1/issues/${issue1.issue.id}`, {
         headers: adminHeaders,
       }),
       env,
@@ -559,12 +550,9 @@ void describe('inovakanban worker routes', async () => {
     assert.ok(detailBody.activities.some((a) => a.field === 'sprint'));
 
     const metricsRes = await testApp.fetch(
-      new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${createdProj.project.id}/metrics`,
-        {
-          headers: adminHeaders,
-        },
-      ),
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${createdProj.project.id}/metrics`, {
+        headers: adminHeaders,
+      }),
       env,
     );
     assert.equal(metricsRes.status, 200);
@@ -580,7 +568,7 @@ void describe('inovakanban worker routes', async () => {
 
     const adminToken = await signToken('admin@inovacode.dev');
     const adminMeRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', {
+      new Request('https://flow.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': adminToken },
       }),
       env,
@@ -625,7 +613,7 @@ void describe('inovakanban worker routes', async () => {
       );
 
     const appProjRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: {
           'cf-access-jwt-assertion': adminToken,
@@ -638,7 +626,7 @@ void describe('inovakanban worker routes', async () => {
     const appProj = await appProjRes.json<{ project: { id: string } }>();
 
     const secretProjRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: {
           'cf-access-jwt-assertion': adminToken,
@@ -651,7 +639,7 @@ void describe('inovakanban worker routes', async () => {
     const secretProj = await secretProjRes.json<{ project: { id: string } }>();
 
     await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/projects/${appProj.project.id}/members`, {
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${appProj.project.id}/members`, {
         method: 'POST',
         headers: {
           'cf-access-jwt-assertion': adminToken,
@@ -734,13 +722,13 @@ void describe('inovakanban worker routes', async () => {
       );
 
     const optionsRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', { method: 'OPTIONS' }),
+      new Request('https://flow.inovacode.dev/api/v1/mcp', { method: 'OPTIONS' }),
       env,
     );
     assert.equal(optionsRes.status, 204);
 
     const initRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${userSecret.rawToken}`,
@@ -762,7 +750,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(initBody.result.serverInfo.name, 'inova-workspace-mcp');
 
     const roToolsRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${readonlySecret.rawToken}`,
@@ -780,7 +768,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(roToolNames.includes('kanban_create_issue'), false);
 
     const roRestWrite = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${readonlySecret.rawToken}`,
@@ -795,7 +783,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(roErr.code, 'insufficient_scope');
 
     const userCreateIssueRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${userSecret.rawToken}`,
@@ -833,7 +821,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(createdIssuePayload.issue.assigneeId, aiUserId);
 
     const userCommentRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${userSecret.rawToken}`,
@@ -863,7 +851,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(parsedComment.comment.authorId, aiUserId);
 
     const secretBlockedRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${userSecret.rawToken}`,
@@ -887,7 +875,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(secretBlockedBody.result.isError, true);
 
     const globalCreateProjRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${globalSecret.rawToken}`,
@@ -915,7 +903,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(createdBill.project.key, 'BILL');
 
     const globalDocsRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${globalSecret.rawToken}`,
@@ -943,7 +931,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(globalDocsRpc.result.isError, undefined);
 
     const globalCalRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: {
           authorization: `Bearer ${globalSecret.rawToken}`,
@@ -972,7 +960,7 @@ void describe('inovakanban worker routes', async () => {
 
     sqlite.prepare('UPDATE ai_connectors SET status = ? WHERE id = ?').run('revoked', 'conn-ro');
     const revokedRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         headers: { authorization: `Bearer ${readonlySecret.rawToken}` },
       }),
       env,
@@ -994,13 +982,13 @@ void describe('inovakanban worker routes', async () => {
     };
 
     const meRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/me', { headers: adminHeaders }),
+      new Request('https://flow.inovacode.dev/api/v1/me', { headers: adminHeaders }),
       env,
     );
     const me = await meRes.json<{ user: { id: string } }>();
 
     const projRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/projects', {
+      new Request('https://flow.inovacode.dev/api/v1/projects', {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ key: 'FLOW', name: 'InovaFlow Core', boardType: 'kanban' }),
@@ -1011,7 +999,7 @@ void describe('inovakanban worker routes', async () => {
     const projBody = await projRes.json<{ project: { id: string; key: string } }>();
 
     const issueRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/issues`, {
+      new Request(`https://flow.inovacode.dev/api/v1/projects/${projBody.project.id}/issues`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ title: 'Autenticação OAuth GitHub', status: 'todo' }),
@@ -1024,7 +1012,7 @@ void describe('inovakanban worker routes', async () => {
 
     const linkRepoRes = await testApp.fetch(
       new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/repos`,
+        `https://flow.inovacode.dev/api/v1/projects/${projBody.project.id}/github/repos`,
         {
           method: 'POST',
           headers: adminHeaders,
@@ -1042,7 +1030,7 @@ void describe('inovakanban worker routes', async () => {
 
     const openPrRes = await testApp.fetch(
       new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
+        `https://flow.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
         {
           method: 'POST',
           headers: adminHeaders,
@@ -1073,7 +1061,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(openPrBody.statusUpdated, 'in_review');
 
     const mergePrRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/github/links/${openPrBody.item.id}`, {
+      new Request(`https://flow.inovacode.dev/api/v1/github/links/${openPrBody.item.id}`, {
         method: 'PATCH',
         headers: adminHeaders,
         body: JSON.stringify({ state: 'merged' }),
@@ -1085,7 +1073,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(mergePrBody.statusUpdated, 'done');
 
     const detailRes = await testApp.fetch(
-      new Request(`https://kanban.inovacode.dev/api/v1/issues/${issueBody.issue.id}`, {
+      new Request(`https://flow.inovacode.dev/api/v1/issues/${issueBody.issue.id}`, {
         headers: adminHeaders,
       }),
       env,
@@ -1102,7 +1090,7 @@ void describe('inovakanban worker routes', async () => {
 
     const unlinkedIssueRes = await testApp.fetch(
       new Request(
-        `https://kanban.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
+        `https://flow.inovacode.dev/api/v1/projects/${projBody.project.id}/github/links`,
         {
           method: 'POST',
           headers: adminHeaders,
@@ -1125,7 +1113,7 @@ void describe('inovakanban worker routes', async () => {
 
     const createFlowRes = await testApp.fetch(
       new Request(
-        `https://kanban.inovacode.dev/api/v1/github/links/${unlinkedIssueBody.item.id}/create-issue`,
+        `https://flow.inovacode.dev/api/v1/github/links/${unlinkedIssueBody.item.id}/create-issue`,
         {
           method: 'POST',
           headers: adminHeaders,
@@ -1170,7 +1158,7 @@ void describe('inovakanban worker routes', async () => {
     };
 
     const mcpLinkRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: mcpHeaders,
         body: JSON.stringify({
@@ -1201,7 +1189,7 @@ void describe('inovakanban worker routes', async () => {
     };
 
     const mcpCreateIssueRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: mcpHeaders,
         body: JSON.stringify({
@@ -1230,7 +1218,7 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(mcpCreateIssueData.issue.issueKey, 'FLOW-3');
 
     const mcpListRes = await testApp.fetch(
-      new Request('https://kanban.inovacode.dev/api/v1/mcp', {
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
         method: 'POST',
         headers: mcpHeaders,
         body: JSON.stringify({

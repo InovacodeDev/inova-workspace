@@ -38,7 +38,7 @@ function createApp(options: AppOptions = {}) {
           : (c.env.MAIL_URL ?? `https://mail.${c.env.ALLOWED_EMAIL_DOMAIN}`),
         kanban: localDev
           ? 'http://localhost:8791'
-          : (c.env.KANBAN_URL ?? `https://kanban.${c.env.ALLOWED_EMAIL_DOMAIN}`),
+          : (c.env.KANBAN_URL ?? `https://flow.${c.env.ALLOWED_EMAIL_DOMAIN}`),
         admin: localDev
           ? 'http://localhost:8789'
           : (c.env.ADMIN_URL ?? `https://admin.${c.env.ALLOWED_EMAIL_DOMAIN}`),

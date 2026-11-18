@@ -50,7 +50,7 @@ function resolveKanbanOrigin(env: WorkerEnv, requestUrl: string): string {
   if (env.KANBAN_URL && env.KANBAN_URL.trim().length > 0) {
     return env.KANBAN_URL.trim().replace(/\/+$/, '');
   }
-  return `https://kanban.${env.ALLOWED_EMAIL_DOMAIN}`;
+  return `https://flow.${env.ALLOWED_EMAIL_DOMAIN}`;
 }
 
 function serializeConnector(

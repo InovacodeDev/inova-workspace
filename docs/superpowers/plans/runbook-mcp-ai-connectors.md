@@ -2,7 +2,7 @@
 
 ATENÇÃO: Nunca registre o token bruto (`inova_ai_...`) em código, commits ou arquivos públicos. O painel **InovaAdmin** exibe a chave apenas uma vez na criação e na rotação, armazenando apenas o hash SHA-256 no banco D1.
 
-ATENÇÃO: Não exponha o restante do domínio `kanban.inovacode.dev` como público no Cloudflare Zero Trust Access. Libere com regra `Bypass` apenas o caminho exato `kanban.inovacode.dev/api/v1/mcp` caso clientes externos não enviem cookies do Cloudflare Access.
+ATENÇÃO: Não exponha o restante do domínio `flow.inovacode.dev` como público no Cloudflare Zero Trust Access. Libere com regra `Bypass` apenas o caminho exato `flow.inovacode.dev/api/v1/mcp` caso clientes externos não enviem cookies do Cloudflare Access.
 
 CUIDADO: Aplique as migrations `0006_ai_connectors.sql` e `0007_github_integration.sql` no banco D1 `inovacode` antes de publicar ou testar o servidor MCP. O Worker falha se as tabelas `ai_connectors` e `github_*` não existirem.
 
@@ -21,7 +21,7 @@ CUIDADO: Escolha o modo `user` ao conectar agentes autônomos por aplicação e 
 | ------------------------------------ | ------------------------------------------------------------------------------ |
 | Nome do servidor (`serverInfo.name`) | `inova-workspace-mcp`                                                          |
 | Versão do protocolo                  | `2024-11-05` (JSON-RPC 2.0 sobre HTTP)                                         |
-| Endpoint de produção                 | `https://kanban.inovacode.dev/api/v1/mcp`                                      |
+| Endpoint de produção                 | `https://flow.inovacode.dev/api/v1/mcp`                                        |
 | Endpoint local                       | `http://localhost:8791/api/v1/mcp`                                             |
 | Painel de criação                    | `https://admin.inovacode.dev` → aba `Conectores de IA`                         |
 | Cabeçalhos de autenticação           | `Authorization: Bearer inova_ai_<token>` ou `X-Inova-AI-Key: inova_ai_<token>` |
@@ -52,12 +52,12 @@ Confirme a presença das tabelas `ai_connectors`, `github_connections`, `github_
 
 ## Passo 2: Configurar exceção para `/api/v1/mcp` no Cloudflare Access (Produção)
 
-Clientes MCP externos (Claude, Antigravity, Cursor e CLI) autenticam com `Bearer inova_ai_...` e não possuem cookie de sessão do Cloudflare Access. Se o Access exigir login em todo o domínio `kanban.inovacode.dev`, clientes externos receberão redirecionamento HTML (HTTP `302`) antes de atingir o Worker.
+Clientes MCP externos (Claude, Antigravity, Cursor e CLI) autenticam com `Bearer inova_ai_...` e não possuem cookie de sessão do Cloudflare Access. Se o Access exigir login em todo o domínio `flow.inovacode.dev`, clientes externos receberão redirecionamento HTML (HTTP `302`) antes de atingir o Worker.
 
 1. Acesse o painel **Cloudflare Zero Trust → Access → Applications**.
-2. Crie uma aplicação **Self-hosted** dedicada para `kanban.inovacode.dev/api/v1/mcp`.
+2. Crie uma aplicação **Self-hosted** dedicada para `flow.inovacode.dev/api/v1/mcp`.
 3. Adicione uma política com ação **Bypass** e seletor **Everyone** aplicada exclusivamente a esse caminho (`/api/v1/mcp`).
-4. Mantenha a aplicação principal de `kanban.inovacode.dev` com política **Allow** restrita a `@inovacode.dev`.
+4. Mantenha a aplicação principal de `flow.inovacode.dev` com política **Allow** restrita a `@inovacode.dev`.
 
 O middleware em [authMiddleware.ts](file:///Users/titorm/Inovacode/inova-workspace/apps/kanban/src/server/authMiddleware.ts) valida o token `inova_ai_...` por hash SHA-256 em toda requisição enviada a `/api/v1/mcp`.
 
@@ -87,7 +87,7 @@ Adicione o bloco abaixo no arquivo de configuração MCP do cliente:
 {
   "mcpServers": {
     "inova-flow": {
-      "serverUrl": "https://kanban.inovacode.dev/api/v1/mcp",
+      "serverUrl": "https://flow.inovacode.dev/api/v1/mcp",
       "headers": {
         "Authorization": "Bearer inova_ai_SEU_TOKEN"
       }
@@ -104,7 +104,7 @@ Adicione o servidor HTTP com cabeçalho de autorização:
 {
   "mcpServers": {
     "inova-flow": {
-      "url": "https://kanban.inovacode.dev/api/v1/mcp",
+      "url": "https://flow.inovacode.dev/api/v1/mcp",
       "headers": {
         "Authorization": "Bearer inova_ai_SEU_TOKEN"
       }
@@ -118,7 +118,7 @@ Adicione o servidor HTTP com cabeçalho de autorização:
 Registre o servidor MCP remoto via linha de comando:
 
 ```bash
-claude mcp add --transport http inova-flow https://kanban.inovacode.dev/api/v1/mcp \
+claude mcp add --transport http inova-flow https://flow.inovacode.dev/api/v1/mcp \
   --header "Authorization: Bearer inova_ai_SEU_TOKEN"
 ```
 
@@ -140,7 +140,7 @@ Use a ponte `mcp-remote` quando o cliente desktop exigir transporte `stdio`:
       "args": [
         "-y",
         "mcp-remote",
-        "https://kanban.inovacode.dev/api/v1/mcp",
+        "https://flow.inovacode.dev/api/v1/mcp",
         "--header",
         "Authorization:Bearer inova_ai_SEU_TOKEN"
       ]
@@ -163,14 +163,14 @@ Para permitir que o agente liste Pull Requests e crie tarefas do GitHub:
 Consulte metadados e ferramentas habilitadas para o conector:
 
 ```bash
-curl -sS https://kanban.inovacode.dev/api/v1/mcp \
+curl -sS https://flow.inovacode.dev/api/v1/mcp \
   -H "Authorization: Bearer inova_ai_SEU_TOKEN" | jq
 ```
 
 Execute o handshake `initialize`:
 
 ```bash
-curl -sS -X POST https://kanban.inovacode.dev/api/v1/mcp \
+curl -sS -X POST https://flow.inovacode.dev/api/v1/mcp \
   -H "Authorization: Bearer inova_ai_SEU_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' | jq
@@ -179,7 +179,7 @@ curl -sS -X POST https://kanban.inovacode.dev/api/v1/mcp \
 Liste as ferramentas disponíveis para os escopos do token:
 
 ```bash
-curl -sS -X POST https://kanban.inovacode.dev/api/v1/mcp \
+curl -sS -X POST https://flow.inovacode.dev/api/v1/mcp \
   -H "Authorization: Bearer inova_ai_SEU_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | jq
@@ -188,7 +188,7 @@ curl -sS -X POST https://kanban.inovacode.dev/api/v1/mcp \
 Execute uma chamada real para listar projetos do **InovaFlow**:
 
 ```bash
-curl -sS -X POST https://kanban.inovacode.dev/api/v1/mcp \
+curl -sS -X POST https://flow.inovacode.dev/api/v1/mcp \
   -H "Authorization: Bearer inova_ai_SEU_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"kanban_list_projects","arguments":{"includeSprints":true}}}' | jq

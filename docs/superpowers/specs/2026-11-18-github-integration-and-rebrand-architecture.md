@@ -9,7 +9,7 @@ A atualização renomeia **InovaDocs** para **InovaAtlas** e **InovaKanban** par
     └─▶ github_connections (PAT mascarado, ownerLogin, webhookSecret)
     └─▶ github_project_repos (vínculo owner/repo ↔ projeto InovaFlow)
 
-  InovaFlow (kanban.inovacode.dev)
+  InovaFlow (flow.inovacode.dev)
     ├─▶ Aba "GitHub & PRs": repositórios, Issues/PRs, sync e criação 1-clique
     ├─▶ Modal da Tarefa: PRs e Issues vinculados em github_issue_links
     └─▶ Servidor MCP (/api/v1/mcp): tools github_* para agentes de IA

@@ -544,10 +544,10 @@ export function AiConnectorsPanel({ domain, localDev, onShowToast }: AiConnector
 
   const mcpUrl =
     data?.endpoints.mcpUrl ??
-    (localDev ? 'http://localhost:8791/api/v1/mcp' : `https://kanban.${domain}/api/v1/mcp`);
+    (localDev ? 'http://localhost:8791/api/v1/mcp' : `https://flow.${domain}/api/v1/mcp`);
   const kanbanApiUrl =
     data?.endpoints.kanbanApiUrl ??
-    (localDev ? 'http://localhost:8791/api/v1' : `https://kanban.${domain}/api/v1`);
+    (localDev ? 'http://localhost:8791/api/v1' : `https://flow.${domain}/api/v1`);
   const projectKeyById = new Map((data?.projects ?? []).map((p) => [p.id, p.key]));
 
   const buildMcpConfigJson = (token: string) =>

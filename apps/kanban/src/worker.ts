@@ -38,7 +38,7 @@ function createApp(options: AppOptions = {}) {
           : (c.env.MAIL_URL ?? `https://mail.${c.env.ALLOWED_EMAIL_DOMAIN}`),
         docs: localDev
           ? 'http://localhost:8790'
-          : (c.env.DOCS_URL ?? `https://docs.${c.env.ALLOWED_EMAIL_DOMAIN}`),
+          : (c.env.DOCS_URL ?? `https://atlas.${c.env.ALLOWED_EMAIL_DOMAIN}`),
         admin: localDev
           ? 'http://localhost:8789'
           : (c.env.ADMIN_URL ?? `https://admin.${c.env.ALLOWED_EMAIL_DOMAIN}`),

@@ -241,7 +241,7 @@ function createMockEnv(
     ASSETS: {
       fetch: () => Promise.resolve(new Response('ok')),
     } as unknown as Fetcher,
-    APP_URL: 'https://docs.inovacode.dev',
+    APP_URL: 'https://atlas.inovacode.dev',
     ALLOWED_EMAIL_DOMAIN: 'inovacode.dev',
     CF_TEAM_DOMAIN: 'https://inovacode-dev.cloudflareaccess.com',
     ...overrides,
@@ -274,7 +274,7 @@ void describe('inovadocs worker routes', async () => {
     const { d1 } = createSqliteD1();
     const { bucket } = createMemoryBucket();
     const response = await app.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/health'),
+      new Request('https://atlas.inovacode.dev/api/v1/health'),
       createMockEnv(d1, bucket),
     );
     assert.equal(response.status, 200);
@@ -289,14 +289,14 @@ void describe('inovadocs worker routes', async () => {
     const env = createMockEnv(d1, bucket, { CF_ACCESS_AUD: 'docs-aud-test' });
 
     const unauthRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/spaces'),
+      new Request('https://atlas.inovacode.dev/api/v1/spaces'),
       env,
     );
     assert.equal(unauthRes.status, 401);
 
     const adminToken = await signToken('admin@inovacode.dev');
     const meRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', {
+      new Request('https://atlas.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': adminToken },
       }),
       env,
@@ -311,7 +311,7 @@ void describe('inovadocs worker routes', async () => {
 
     const memberToken = await signToken('maria@inovacode.dev');
     const memberMeRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', {
+      new Request('https://atlas.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -326,7 +326,7 @@ void describe('inovadocs worker routes', async () => {
       .run('ov-docs-deny', memberMeBody.user.id, 'docs', 0, Date.now());
 
     const featureBlockedRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/spaces', {
+      new Request('https://atlas.inovacode.dev/api/v1/spaces', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -339,7 +339,7 @@ void describe('inovadocs worker routes', async () => {
       .prepare('UPDATE users SET status = ? WHERE id = ?')
       .run('disabled', memberMeBody.user.id);
     const disabledRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', {
+      new Request('https://atlas.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': memberToken },
       }),
       env,
@@ -375,19 +375,19 @@ void describe('inovadocs worker routes', async () => {
     };
 
     const adminMe = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', { headers: adminHeaders }),
+      new Request('https://atlas.inovacode.dev/api/v1/me', { headers: adminHeaders }),
       env,
     );
     assert.equal(adminMe.status, 200);
 
     const editorMeRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', { headers: editorHeaders }),
+      new Request('https://atlas.inovacode.dev/api/v1/me', { headers: editorHeaders }),
       env,
     );
     const editorMe = await editorMeRes.json<{ user: { id: string } }>();
 
     const outsiderMeRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/me', {
+      new Request('https://atlas.inovacode.dev/api/v1/me', {
         headers: { 'cf-access-jwt-assertion': outsiderToken },
       }),
       env,
@@ -395,7 +395,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(outsiderMeRes.status, 200);
 
     const createSpaceRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/spaces', {
+      new Request('https://atlas.inovacode.dev/api/v1/spaces', {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({
@@ -416,7 +416,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(createdSpace.space.key, 'ENG');
 
     const dupSpaceRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/spaces', {
+      new Request('https://atlas.inovacode.dev/api/v1/spaces', {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ key: 'ENG', name: 'Duplicado' }),
@@ -426,7 +426,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(dupSpaceRes.status, 409);
 
     const deniedSpacePages = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
         headers: { 'cf-access-jwt-assertion': outsiderToken },
       }),
       env,
@@ -434,7 +434,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(deniedSpacePages.status, 403);
 
     const addMemberRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/members`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/members`, {
         method: 'POST',
         headers: adminHeaders,
         body: JSON.stringify({ userId: editorMe.user.id, role: 'editor' }),
@@ -444,7 +444,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(addMemberRes.status, 200);
 
     const parentPageRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
         method: 'POST',
         headers: editorHeaders,
         body: JSON.stringify({
@@ -464,7 +464,7 @@ void describe('inovadocs worker routes', async () => {
     assert.ok(parentPage.page.labels.includes('d1'));
 
     const childPageRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/spaces/${createdSpace.space.id}/pages`, {
         method: 'POST',
         headers: editorHeaders,
         body: JSON.stringify({
@@ -479,7 +479,7 @@ void describe('inovadocs worker routes', async () => {
     const childPage = await childPageRes.json<{ page: { id: string } }>();
 
     const cycleRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${parentPage.page.id}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${parentPage.page.id}`, {
         method: 'PATCH',
         headers: editorHeaders,
         body: JSON.stringify({ parentId: childPage.page.id }),
@@ -489,7 +489,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(cycleRes.status, 400);
 
     const updateRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
         method: 'PATCH',
         headers: editorHeaders,
         body: JSON.stringify({
@@ -506,7 +506,7 @@ void describe('inovadocs worker routes', async () => {
 
     const restoreRevRes = await testApp.fetch(
       new Request(
-        `https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}/revisions/1/restore`,
+        `https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}/revisions/1/restore`,
         {
           method: 'POST',
           headers: editorHeaders,
@@ -519,7 +519,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(restoredRev.version, 3);
 
     const lockRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${createdSpace.homePageId}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${createdSpace.homePageId}`, {
         method: 'PATCH',
         headers: adminHeaders,
         body: JSON.stringify({ isLocked: true }),
@@ -529,7 +529,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(lockRes.status, 200);
 
     const lockedEditRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${createdSpace.homePageId}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${createdSpace.homePageId}`, {
         method: 'PATCH',
         headers: editorHeaders,
         body: JSON.stringify({ title: 'Tentativa bloqueada' }),
@@ -539,7 +539,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(lockedEditRes.status, 403);
 
     const starRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}/star`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}/star`, {
         method: 'POST',
         headers: editorHeaders,
       }),
@@ -550,7 +550,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(starBody.starred, true);
 
     const commentRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}/comments`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}/comments`, {
         method: 'POST',
         headers: editorHeaders,
         body: JSON.stringify({ body: 'Validar rollback antes do deploy.', anchorText: 'Passos' }),
@@ -562,7 +562,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(createdComment.comment.resolved, false);
 
     const resolveCommentRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/comments/${createdComment.comment.id}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/comments/${createdComment.comment.id}`, {
         method: 'PATCH',
         headers: adminHeaders,
         body: JSON.stringify({ resolved: true }),
@@ -577,7 +577,7 @@ void describe('inovadocs worker routes', async () => {
       new File(['conteudo-diagrama'], 'diagrama.txt', { type: 'text/plain' }),
     );
     const uploadRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}/attachments`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}/attachments`, {
         method: 'POST',
         headers: { 'cf-access-jwt-assertion': editorToken },
         body: formData,
@@ -591,7 +591,7 @@ void describe('inovadocs worker routes', async () => {
 
     const downloadRes = await testApp.fetch(
       new Request(
-        `https://docs.inovacode.dev/api/v1/attachments/${uploaded.attachment.id}/download`,
+        `https://atlas.inovacode.dev/api/v1/attachments/${uploaded.attachment.id}/download`,
         {
           headers: { 'cf-access-jwt-assertion': editorToken },
         },
@@ -602,7 +602,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(await downloadRes.text(), 'conteudo-diagrama');
 
     const searchRes = await testApp.fetch(
-      new Request('https://docs.inovacode.dev/api/v1/search?q=Compartilhado', {
+      new Request('https://atlas.inovacode.dev/api/v1/search?q=Compartilhado', {
         headers: editorHeaders,
       }),
       env,
@@ -612,7 +612,7 @@ void describe('inovadocs worker routes', async () => {
     assert.ok(searchBody.results.some((item) => item.id === parentPage.page.id));
 
     const directDeleteBeforeTrash = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
         method: 'DELETE',
         headers: editorHeaders,
       }),
@@ -621,7 +621,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(directDeleteBeforeTrash.status, 400);
 
     const trashRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}/trash`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}/trash`, {
         method: 'POST',
         headers: editorHeaders,
       }),
@@ -630,7 +630,7 @@ void describe('inovadocs worker routes', async () => {
     assert.equal(trashRes.status, 200);
 
     const deletePermanentRes = await testApp.fetch(
-      new Request(`https://docs.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
+      new Request(`https://atlas.inovacode.dev/api/v1/pages/${childPage.page.id}`, {
         method: 'DELETE',
         headers: editorHeaders,
       }),

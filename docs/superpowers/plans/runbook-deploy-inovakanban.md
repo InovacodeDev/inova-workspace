@@ -25,7 +25,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 | ---------------------- | -------------------------------------------- |
 | Pacote                 | `@inovamail/kanban`                          |
 | Worker                 | `inovakanban`                                |
-| Domínio e `APP_URL`    | `https://kanban.inovacode.dev`               |
+| Domínio e `APP_URL`    | `https://flow.inovacode.dev`                 |
 | Domínio permitido      | `inovacode.dev`                              |
 | Time Cloudflare Access | `https://inovacode-dev.cloudflareaccess.com` |
 | Binding D1             | `DB` (`inovacode`)                           |
@@ -47,7 +47,7 @@ Abra `apps/kanban/wrangler.jsonc` para leitura. Confirme os valores esperados na
 | `d1_databases[0].migrations_dir` | `../../packages/db/drizzle/migrations`       |
 | `r2_buckets[0].binding`          | `BUCKET`                                     |
 | `r2_buckets[0].bucket_name`      | `inovamail-storage`                          |
-| `vars.APP_URL`                   | `https://kanban.inovacode.dev`               |
+| `vars.APP_URL`                   | `https://flow.inovacode.dev`                 |
 | `vars.ALLOWED_EMAIL_DOMAIN`      | `inovacode.dev`                              |
 | `vars.CF_TEAM_DOMAIN`            | `https://inovacode-dev.cloudflareaccess.com` |
 
@@ -88,7 +88,7 @@ Confirme a presença das sete tabelas abaixo no resultado:
 
 Acesse o painel Cloudflare Zero Trust do time `inovacode-dev`.
 
-- Crie uma aplicação `Self-hosted` para o domínio `kanban.inovacode.dev`.
+- Crie uma aplicação `Self-hosted` para o domínio `flow.inovacode.dev`.
 - Crie uma política `Allow` que libere apenas emails do domínio `@inovacode.dev`.
 - Copie o valor `Application Audience (AUD) Tag` da aplicação criada.
 
@@ -132,7 +132,7 @@ pnpm run deploy:kanban
 Acesse o Worker `inovakanban` no painel Cloudflare Workers & Pages.
 
 - Abra `Settings` e selecione `Domains & Routes`.
-- Adicione `kanban.inovacode.dev` em `Custom Domains`.
+- Adicione `flow.inovacode.dev` em `Custom Domains`.
 - Aguarde a ativação do registro DNS e do certificado TLS.
 
 ## Passo 7: Validar a flag `kanban` no InovaAdmin
@@ -147,12 +147,12 @@ Acesse `https://admin.inovacode.dev` com uma conta administradora.
 Verifique o endpoint de saúde do Worker publicado.
 
 ```bash
-curl -i https://kanban.inovacode.dev/api/v1/health
+curl -i https://flow.inovacode.dev/api/v1/health
 ```
 
 Confirme resposta HTTP `200`. Execute o checklist funcional abaixo no navegador:
 
-- Acesse `https://kanban.inovacode.dev` e conclua o login no Cloudflare Access.
+- Acesse `https://flow.inovacode.dev` e conclua o login no Cloudflare Access.
 - Confirme que a primeira chamada a `/api/v1/me` cria o projeto `INOVA` (`InovaWorkspace Core`).
 - Confirme cinco colunas, `Sprint 1 — Lançamento Docs & Kanban` e issues `INOVA-1` até `INOVA-4`.
 - Crie a issue `INOVA-5` e valide a movimentação entre colunas no quadro.

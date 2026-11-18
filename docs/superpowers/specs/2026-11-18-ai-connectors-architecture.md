@@ -8,8 +8,8 @@ Os **Conectores de IA** permitem conectar assistentes externos (Claude, Antigrav
   Agente de IA (Claude / Cursor / Antigravity)
         │  Authorization: Bearer inova_ai_<segredo>
         ▼
-  https://kanban.inovacode.dev/api/v1/mcp   (JSON-RPC 2.0 MCP)
-  https://kanban.inovacode.dev/api/v1/*     (API REST Kanban)
+  https://flow.inovacode.dev/api/v1/mcp   (JSON-RPC 2.0 MCP)
+  https://flow.inovacode.dev/api/v1/*     (API REST Kanban)
         │
         ▼
   authenticateAiConnectorToken() ──▶ D1: ai_connectors + users
