@@ -6,6 +6,7 @@ import {
   ClipboardText,
   List,
   Moon,
+  PlugsConnected,
   ShieldCheck,
   SlidersHorizontal,
   Sun,
@@ -14,6 +15,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AccountsPanel } from './components/AccountsPanel';
+import { AiConnectorsPanel } from './components/AiConnectorsPanel';
 import { apiFetch } from './components/api';
 import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { AuditLogsPanel } from './components/AuditLogsPanel';
@@ -68,6 +70,12 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
     label: 'SSO e OIDC',
     description: 'Configure aplicações OpenID Connect e consulte endpoints.',
     icon: (active) => <ShieldCheck size={20} weight={active ? 'fill' : 'regular'} />,
+  },
+  {
+    id: 'connectors',
+    label: 'Conectores de IA',
+    description: 'Conecte agentes de IA via MCP e API ao Kanban e módulos do workspace.',
+    icon: (active) => <PlugsConnected size={20} weight={active ? 'fill' : 'regular'} />,
   },
   {
     id: 'features',
@@ -186,6 +194,10 @@ export function App() {
         return <SharedMailboxesPanel domain={me.domain} onShowToast={showToast} />;
       case 'sso':
         return <SsoClientsPanel teamDomain={me.teamDomain} onShowToast={showToast} />;
+      case 'connectors':
+        return (
+          <AiConnectorsPanel domain={me.domain} localDev={me.localDev} onShowToast={showToast} />
+        );
       case 'features':
         return (
           <FeaturesPanel onShowToast={showToast} onFeaturesUpdated={() => void loadBootstrap()} />

@@ -8,7 +8,9 @@ import {
 } from './server/authMiddleware.ts';
 import { createAccountsRoutes } from './server/routes-accounts.ts';
 import { createAuditRoutes } from './server/routes-audit.ts';
+import { createConnectorsRoutes } from './server/routes-connectors.ts';
 import { createFeaturesRoutes } from './server/routes-features.ts';
+import { createGithubAdminRoutes } from './server/routes-github.ts';
 import { createMailboxesRoutes } from './server/routes-mailboxes.ts';
 import { createOverviewRoutes } from './server/routes-overview.ts';
 import type { AppOptions, HonoAppContext, WorkerEnv } from './server/types.ts';
@@ -59,6 +61,8 @@ function createApp(options: AppOptions = {}) {
   instance.route('/api/v1', createOverviewRoutes());
   instance.route('/api/v1', createAccountsRoutes());
   instance.route('/api/v1', createMailboxesRoutes());
+  instance.route('/api/v1', createConnectorsRoutes());
+  instance.route('/api/v1', createGithubAdminRoutes());
   instance.route('/api/v1', createFeaturesRoutes());
   instance.route('/api/v1', createAuditRoutes());
 

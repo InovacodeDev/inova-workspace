@@ -1218,4 +1218,338 @@ void describe('inovaadmin admin worker routes', async () => {
       .all('admin-1');
     assert.equal(admin1Sessions.length, 1);
   });
+
+  await it('manages global and user-mode AI connectors with one-click AI user provisioning and zero secret leaks', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    seedUser({
+      sqlite,
+      id: 'admin-1',
+      email: 'admin@inovacode.dev',
+      name: 'Admin Principal',
+      role: 'admin',
+      status: 'active',
+    });
+
+    const now = Date.now();
+    sqlite
+      .prepare(
+        'INSERT INTO kanban_projects (id, key, name, description, icon, tone, board_type, issue_counter, lead_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'proj-core',
+        'CORE',
+        'Core Platform',
+        'Projeto principal',
+        'Kanban',
+        'primary',
+        'kanban',
+        0,
+        'admin-1',
+        now,
+        now,
+      );
+
+    const { testApp, signToken } = await createJwtTestHarness();
+    const token = await signToken('admin@inovacode.dev');
+    const authHeaders = {
+      'cf-access-jwt-assertion': token,
+      'content-type': 'application/json',
+    };
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' });
+
+    const createGlobalRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/ai-connectors', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Antigravity Global',
+          provider: 'antigravity',
+          mode: 'global',
+          scopes: ['kanban:read', 'kanban:write', 'docs:read'],
+        }),
+      }),
+      env,
+    );
+    assert.equal(createGlobalRes.status, 201);
+    const createdGlobal = await createGlobalRes.json<{
+      connector: {
+        id: string;
+        name: string;
+        mode: string;
+        tokenPrefix: string;
+        status: string;
+        scopes: string[];
+      };
+      rawToken: string;
+    }>();
+    assert.ok(createdGlobal.rawToken.startsWith('inova_ai_'));
+    assert.equal(createdGlobal.connector.mode, 'global');
+    assert.equal(createdGlobal.connector.status, 'active');
+
+    const createAiUserRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/ai-connectors', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Claude Bot',
+          provider: 'claude',
+          mode: 'user',
+          scopes: ['kanban:read', 'kanban:write'],
+          projectIds: ['proj-core'],
+          createAiUser: {
+            name: 'Agente Claude',
+            email: 'claude@inovacode.dev',
+            projectRole: 'member',
+          },
+        }),
+      }),
+      env,
+    );
+    assert.equal(createAiUserRes.status, 201);
+    const createdAiUser = await createAiUserRes.json<{
+      connector: { id: string; userId: string; mode: string };
+      rawToken: string;
+      createdUser: { id: string; email: string; role: string; status: string } | null;
+    }>();
+    assert.ok(createdAiUser.createdUser);
+    assert.equal(createdAiUser.createdUser?.email, 'claude@inovacode.dev');
+    assert.equal(createdAiUser.createdUser?.status, 'active');
+    assert.equal(createdAiUser.createdUser?.role, 'member');
+
+    const memberRow = sqlite
+      .prepare('SELECT role FROM kanban_project_members WHERE project_id = ? AND user_id = ?')
+      .get('proj-core', createdAiUser.connector.userId) as { role: string } | undefined;
+    assert.equal(memberRow?.role, 'member');
+
+    const listRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/ai-connectors', {
+        headers: authHeaders,
+      }),
+      env,
+    );
+    assert.equal(listRes.status, 200);
+    const listBody = await listRes.json<{
+      connectors: Array<{ id: string }>;
+      endpoints: { mcpUrl: string; kanbanApiUrl: string };
+    }>();
+    assert.equal(listBody.connectors.length, 2);
+    assert.equal(listBody.endpoints.mcpUrl, 'https://kanban.inovacode.dev/api/v1/mcp');
+
+    const rotateRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/ai-connectors/${createdGlobal.connector.id}/rotate`,
+        {
+          method: 'POST',
+          headers: authHeaders,
+        },
+      ),
+      env,
+    );
+    assert.equal(rotateRes.status, 200);
+    const rotated = await rotateRes.json<{ rawToken: string }>();
+    assert.ok(rotated.rawToken.startsWith('inova_ai_'));
+    assert.notEqual(rotated.rawToken, createdGlobal.rawToken);
+
+    const revokeRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/ai-connectors/${createdGlobal.connector.id}`,
+        {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({ status: 'revoked' }),
+        },
+      ),
+      env,
+    );
+    assert.equal(revokeRes.status, 200);
+    const revokedBody = await revokeRes.json<{ connector: { status: string } }>();
+    assert.equal(revokedBody.connector.status, 'revoked');
+
+    const deleteRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/ai-connectors/${createdGlobal.connector.id}`,
+        {
+          method: 'DELETE',
+          headers: authHeaders,
+        },
+      ),
+      env,
+    );
+    assert.equal(deleteRes.status, 200);
+
+    const auditRows = sqlite
+      .prepare('SELECT action, metadata_json FROM audit_logs')
+      .all() as Array<{ action: string; metadata_json: string }>;
+    const actions = auditRows.map((row) => row.action);
+    assert.ok(actions.includes('ai.connector.create'));
+    assert.ok(actions.includes('ai.connector.rotate'));
+    assert.ok(actions.includes('ai.connector.update'));
+    assert.ok(actions.includes('ai.connector.delete'));
+
+    const serializedAudits = JSON.stringify(auditRows);
+    assert.equal(serializedAudits.includes(createdGlobal.rawToken), false);
+    assert.equal(serializedAudits.includes(rotated.rawToken), false);
+    assert.equal(serializedAudits.includes(createdAiUser.rawToken), false);
+  });
+
+  await it('manages GitHub connections and project repository links without exposing raw tokens or webhook secrets', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    seedUser({
+      sqlite,
+      id: 'admin-1',
+      email: 'admin@inovacode.dev',
+      name: 'Admin Principal',
+      role: 'admin',
+      status: 'active',
+    });
+
+    const now = Date.now();
+    sqlite
+      .prepare(
+        'INSERT INTO kanban_projects (id, key, name, description, icon, tone, board_type, issue_counter, lead_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'proj-core',
+        'CORE',
+        'Core Platform',
+        'Projeto principal',
+        'Kanban',
+        'primary',
+        'kanban',
+        0,
+        'admin-1',
+        now,
+        now,
+      );
+
+    const { testApp, signToken } = await createJwtTestHarness();
+    const token = await signToken('admin@inovacode.dev');
+    const authHeaders = {
+      'cf-access-jwt-assertion': token,
+      'content-type': 'application/json',
+    };
+    const env = createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' });
+
+    const rawPat = 'ghp_SecretTokenValue99887766';
+    const rawWebhookSecret = 'whsec_SuperSecret123';
+
+    const createConnRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/github-connections', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          name: 'Inovacode Org',
+          ownerLogin: 'inovacode',
+          accessToken: rawPat,
+          webhookSecret: rawWebhookSecret,
+        }),
+      }),
+      env,
+    );
+    assert.equal(createConnRes.status, 201);
+    const createdConnText = await createConnRes.text();
+    assert.equal(createdConnText.includes(rawPat), false);
+    assert.equal(createdConnText.includes(rawWebhookSecret), false);
+    const createdConn = JSON.parse(createdConnText) as {
+      connection: {
+        id: string;
+        tokenMask: string;
+        hasWebhookSecret: boolean;
+        status: string;
+      };
+    };
+    assert.ok(createdConn.connection.tokenMask.length > 0);
+    assert.equal(createdConn.connection.hasWebhookSecret, true);
+    assert.equal(createdConn.connection.status, 'active');
+
+    const linkRepoRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/github-project-repos', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          projectId: 'proj-core',
+          connectionId: createdConn.connection.id,
+          repoFullName: 'https://github.com/inovacode/inova-workspace',
+          defaultBranch: 'main',
+          autoLinkByKey: true,
+          autoMoveStatus: true,
+        }),
+      }),
+      env,
+    );
+    assert.equal(linkRepoRes.status, 201);
+    const linkedRepo = await linkRepoRes.json<{
+      repo: { id: string; repoFullName: string; projectKey: string };
+    }>();
+    assert.equal(linkedRepo.repo.repoFullName, 'inovacode/inova-workspace');
+    assert.equal(linkedRepo.repo.projectKey, 'CORE');
+
+    const listRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/github-connections', {
+        headers: authHeaders,
+      }),
+      env,
+    );
+    assert.equal(listRes.status, 200);
+    const listText = await listRes.text();
+    assert.equal(listText.includes(rawPat), false);
+    assert.equal(listText.includes(rawWebhookSecret), false);
+    const listBody = JSON.parse(listText) as {
+      connections: Array<{ id: string }>;
+      projectRepos: Array<{ id: string; projectKey: string }>;
+    };
+    assert.equal(listBody.connections.length, 1);
+    assert.equal(listBody.projectRepos.length, 1);
+    assert.equal(listBody.projectRepos[0]?.projectKey, 'CORE');
+
+    const patchConnRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/github-connections/${createdConn.connection.id}`,
+        {
+          method: 'PATCH',
+          headers: authHeaders,
+          body: JSON.stringify({ status: 'disabled' }),
+        },
+      ),
+      env,
+    );
+    assert.equal(patchConnRes.status, 200);
+    const patchedConn = await patchConnRes.json<{ connection: { status: string } }>();
+    assert.equal(patchedConn.connection.status, 'disabled');
+
+    const unlinkRepoRes = await testApp.fetch(
+      new Request(`https://admin.inovacode.dev/api/v1/github-project-repos/${linkedRepo.repo.id}`, {
+        method: 'DELETE',
+        headers: authHeaders,
+      }),
+      env,
+    );
+    assert.equal(unlinkRepoRes.status, 200);
+
+    const deleteConnRes = await testApp.fetch(
+      new Request(
+        `https://admin.inovacode.dev/api/v1/github-connections/${createdConn.connection.id}`,
+        {
+          method: 'DELETE',
+          headers: authHeaders,
+        },
+      ),
+      env,
+    );
+    assert.equal(deleteConnRes.status, 200);
+
+    const auditRows = sqlite
+      .prepare('SELECT action, metadata_json FROM audit_logs')
+      .all() as Array<{ action: string; metadata_json: string }>;
+    const actions = auditRows.map((row) => row.action);
+    assert.ok(actions.includes('github.connection.create'));
+    assert.ok(actions.includes('github.connection.update'));
+    assert.ok(actions.includes('github.connection.delete'));
+    assert.ok(actions.includes('github.repo.link'));
+    assert.ok(actions.includes('github.repo.unlink'));
+
+    const serializedAudits = JSON.stringify(auditRows);
+    assert.equal(serializedAudits.includes(rawPat), false);
+    assert.equal(serializedAudits.includes(rawWebhookSecret), false);
+  });
 });

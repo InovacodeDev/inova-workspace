@@ -1,4 +1,5 @@
-export type AdminSection = 'overview' | 'accounts' | 'mailboxes' | 'sso' | 'features' | 'audit';
+export type AdminSection =
+  'overview' | 'accounts' | 'mailboxes' | 'sso' | 'connectors' | 'features' | 'audit';
 
 export type ToneKind = 'secondary' | 'primary' | 'success' | 'warning' | 'danger' | 'accent';
 
@@ -199,6 +200,100 @@ export interface AuditLogItem {
 export interface AuditLogsResponse {
   logs: AuditLogItem[];
   nextBefore: string | null;
+}
+
+export type AiConnectorProvider = 'mcp' | 'claude' | 'openai' | 'cursor' | 'antigravity' | 'custom';
+
+export type AiConnectorMode = 'global' | 'user';
+
+export type AiConnectorScope =
+  | 'kanban:read'
+  | 'kanban:write'
+  | 'docs:read'
+  | 'docs:write'
+  | 'mail:read'
+  | 'mail:write'
+  | 'calendar:read'
+  | 'calendar:write'
+  | 'drive:read'
+  | 'drive:write';
+
+export interface AiConnectorUserSummary {
+  id: string;
+  email: string;
+  name: string;
+  role: AccountRole;
+  status: AccountStatus;
+}
+
+export interface AiConnectorProjectSummary {
+  id: string;
+  key: string;
+  name: string;
+  boardType: 'scrum' | 'kanban';
+}
+
+export interface AiConnectorItem {
+  id: string;
+  name: string;
+  provider: AiConnectorProvider;
+  mode: AiConnectorMode;
+  userId: string;
+  user: AiConnectorUserSummary | null;
+  tokenPrefix: string;
+  scopes: AiConnectorScope[];
+  projectIds: string[];
+  status: 'active' | 'revoked';
+  lastUsedAt: string | null;
+  expiresAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiConnectorsListResponse {
+  connectors: AiConnectorItem[];
+  projects: AiConnectorProjectSummary[];
+  workspaceUsers: AiConnectorUserSummary[];
+  endpoints: {
+    mcpUrl: string;
+    kanbanApiUrl: string;
+  };
+}
+
+export interface GithubConnectionItem {
+  id: string;
+  name: string;
+  ownerLogin: string;
+  apiBaseUrl: string;
+  tokenMask: string;
+  hasWebhookSecret: boolean;
+  status: 'active' | 'disabled';
+  lastSyncedAt: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface GithubProjectRepoAdminItem {
+  id: string;
+  projectId: string;
+  projectKey: string;
+  projectName: string;
+  connectionId: string | null;
+  repoFullName: string;
+  repoUrl: string;
+  defaultBranch: string;
+  autoLinkByKey: boolean;
+  autoMoveStatus: boolean;
+  lastSyncedAt: string | null;
+  createdAt: string;
+}
+
+export interface GithubConnectionsAdminResponse {
+  connections: GithubConnectionItem[];
+  projectRepos: GithubProjectRepoAdminItem[];
+  projects: Array<{ id: string; key: string; name: string }>;
 }
 
 export interface ToastInput {

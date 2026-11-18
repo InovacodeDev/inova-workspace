@@ -6,6 +6,7 @@ export interface WorkerEnv extends Env {
   LOCAL_DEV_AUTH?: string;
   LOCAL_DEV_USER_EMAIL?: string;
   WORKSPACE_URL?: string;
+  KANBAN_URL?: string;
 }
 
 export type AdminUserRecord = typeof users.$inferSelect & {
