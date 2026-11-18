@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-cd /app/apps/workspace
+cd /app/apps/mail
 pnpm exec vite build
 printf 'y\n' | npx wrangler d1 migrations apply inovacode --local
 

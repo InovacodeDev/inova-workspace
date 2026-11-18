@@ -9,7 +9,7 @@ RUN corepack enable && corepack prepare pnpm@10.15.0 --activate
 WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
-COPY apps/workspace/package.json apps/workspace/package.json
+COPY apps/mail/package.json apps/mail/package.json
 COPY apps/admin/package.json apps/admin/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/calendar/package.json packages/calendar/package.json
@@ -21,7 +21,7 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-RUN pnpm --filter @inovamail/workspace cf-typegen && pnpm --filter @inovamail/admin cf-typegen
+RUN pnpm --filter @inovamail/webmail cf-typegen && pnpm --filter @inovamail/admin cf-typegen
 
 EXPOSE 8788 8789
 

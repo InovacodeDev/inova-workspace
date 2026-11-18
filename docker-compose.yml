@@ -9,14 +9,14 @@ services:
     environment:
       LOCAL_DEV_USER_EMAIL: ${LOCAL_DEV_USER_EMAIL:-admin@inovacode.dev}
     volumes:
-      - ./apps/workspace/src:/app/apps/workspace/src
+      - ./apps/mail/src:/app/apps/mail/src
       - ./packages/auth/src:/app/packages/auth/src
       - ./packages/calendar/src:/app/packages/calendar/src
       - ./packages/db/src:/app/packages/db/src
       - ./packages/db/drizzle:/app/packages/db/drizzle
       - ./packages/drive/src:/app/packages/drive/src
       - ./packages/mail/src:/app/packages/mail/src
-      - wrangler_state:/app/apps/workspace/.wrangler
+      - wrangler_state:/app/apps/mail/.wrangler
 
   inovadash:
     build:
@@ -38,7 +38,7 @@ services:
       - ./packages/db/drizzle:/app/packages/db/drizzle
       - ./packages/drive/src:/app/packages/drive/src
       - ./packages/mail/src:/app/packages/mail/src
-      - wrangler_state:/app/apps/workspace/.wrangler
+      - wrangler_state:/app/apps/mail/.wrangler
 
 volumes:
   wrangler_state:

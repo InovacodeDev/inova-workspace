@@ -6,18 +6,18 @@ CUIDADO: Execute este procedimento em janela de manutenção para evitar novas g
 ## Pré-requisitos
 
 - Instale e autentique o Wrangler CLI na conta Cloudflare alvo.
-- Execute os comandos `wrangler` dos Passos 1 a 5 dentro do diretório `apps/workspace`.
+- Execute os comandos `wrangler` dos Passos 1 a 5 dentro do diretório `apps/mail`.
 - Verifique que as migrações `0000` a `0003` estão em `packages/db/drizzle/migrations`.
 
 ## Passo 1: Exportar o banco remoto atual
 
-Exporte todos os dados e o histórico de migrações do banco `inovamail-db` a partir de `apps/workspace`.
+Exporte todos os dados e o histórico de migrações do banco `inovamail-db` a partir de `apps/mail`.
 
 ```bash
 wrangler d1 export inovamail-db --remote --output=./backup-inovamail-db.sql
 ```
 
-Confirme que o arquivo `apps/workspace/backup-inovamail-db.sql` existe e possui conteúdo válido.
+Confirme que o arquivo `apps/mail/backup-inovamail-db.sql` existe e possui conteúdo válido.
 
 ## Passo 2: Criar o banco `inovacode` e atualizar os IDs
 
@@ -31,7 +31,7 @@ Anote o valor de `database_id` retornado pelo comando.
 
 Atualize o campo `"database_id"` nos dois arquivos abaixo antes de publicar os Workers:
 
-- `apps/workspace/wrangler.jsonc`
+- `apps/mail/wrangler.jsonc`
 - `apps/admin/wrangler.jsonc`
 
 Mantenha os campos abaixo inalterados nos dois arquivos:
@@ -58,7 +58,7 @@ Aplique as migrações compartilhadas de `packages/db/drizzle/migrations` no ban
 wrangler d1 migrations apply inovacode --remote
 ```
 
-Execute este comando em `apps/workspace` para usar `"migrations_dir": "../../packages/db/drizzle/migrations"`.
+Execute este comando em `apps/mail` para usar `"migrations_dir": "../../packages/db/drizzle/migrations"`.
 
 Confirme que a migração `0003` foi aplicada sem erros.
 
@@ -86,7 +86,7 @@ Verifique também o seed de `app_features` em `inovacode`:
 wrangler d1 execute inovacode --remote --command="SELECT key, enabled_globally FROM app_features ORDER BY key;"
 ```
 
-Se todas as contagens forem iguais e `app_features` listar os cinco módulos, publique ambos os Workers (`apps/workspace` e `apps/admin`).
+Se todas as contagens forem iguais e `app_features` listar os cinco módulos, publique ambos os Workers (`apps/mail` e `apps/admin`).
 
 Se alguma contagem divergir, não publique os Workers e restaure a referência para `inovamail-db`.
 
@@ -121,7 +121,7 @@ pnpm --filter @inovamail/admin exec wrangler secret put CF_ACCESS_AUD
 Execute os comandos `pnpm` abaixo na raiz do monorepo.
 
 1. Confirme que as migrações `0000` a `0003` estão aplicadas no banco remoto `inovacode`.
-2. Confirme que `database_id` em `apps/workspace/wrangler.jsonc` e `apps/admin/wrangler.jsonc` aponta para `inovacode`.
+2. Confirme que `database_id` em `apps/mail/wrangler.jsonc` e `apps/admin/wrangler.jsonc` aponta para `inovacode`.
 3. Publique o Worker `inovamail` primeiro na raiz do monorepo:
 
 ```bash
@@ -145,7 +145,7 @@ pnpm run deploy:all
 O InovaDash autentica administradores pelo JWT do Cloudflare Access e pela tabela `users` (`role = 'admin'` e `status = 'active'`).
 O InovaDash não exige um cliente OIDC separado na tabela `oidc_clients`.
 
-Se clientes externos usam SSO via InovaMail, execute o comando abaixo dentro de `apps/workspace` ou `apps/admin` para listar `oidc_clients`:
+Se clientes externos usam SSO via InovaMail, execute o comando abaixo dentro de `apps/mail` ou `apps/admin` para listar `oidc_clients`:
 
 ```bash
 wrangler d1 execute inovacode --remote --command="SELECT id, name, redirect_uris_json FROM oidc_clients ORDER BY name;"
@@ -164,5 +164,5 @@ Confirme todos os itens abaixo após publicar os dois Workers:
 
 ## Pós-migração e limpeza
 
-ATENÇÃO: Remova `apps/workspace/backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
+ATENÇÃO: Remova `apps/mail/backup-inovamail-db.sql` da máquina local após validar produção para evitar exposição de dados.
 Mantenha `inovamail-db` como backup frio por pelo menos sete dias após a publicação.
