@@ -440,3 +440,61 @@ export const eventAttendees = sqliteTable(
   },
   (table) => [uniqueIndex('event_attendees_unique_idx').on(table.eventId, table.email)],
 );
+
+export const auditLogs = sqliteTable(
+  'audit_logs',
+  {
+    id: text('id').primaryKey(),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorEmail: text('actor_email'),
+    action: text('action').notNull(),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    status: text('status', { enum: ['success', 'failure'] })
+      .notNull()
+      .default('success'),
+    metadataJson: text('metadata_json').notNull().default('{}'),
+    ipAddress: text('ip_address'),
+    userAgent: text('user_agent'),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index('audit_logs_created_idx').on(table.createdAt),
+    index('audit_logs_actor_idx').on(table.actorUserId, table.createdAt),
+    index('audit_logs_action_idx').on(table.action, table.createdAt),
+  ],
+);
+
+export const appFeatures = sqliteTable('app_features', {
+  key: text('key').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  enabledGlobally: integer('enabled_globally', { mode: 'boolean' }).notNull().default(true),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const userAppAccess = sqliteTable(
+  'user_app_access',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    featureKey: text('feature_key')
+      .notNull()
+      .references(() => appFeatures.key, { onDelete: 'cascade' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+    grantedBy: text('granted_by').references(() => users.id, { onDelete: 'set null' }),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('user_app_access_unique_idx').on(table.userId, table.featureKey),
+    index('user_app_access_user_idx').on(table.userId),
+  ],
+);

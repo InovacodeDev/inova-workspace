@@ -4,6 +4,8 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, jwtVerify, SignJWT } fro
 import type { JWK } from 'jose';
 import {
   AccessAuthError,
+  AdminAuthError,
+  assertAdminUser,
   generateOidcSigningKeyPair,
   hashPassword,
   resolvePasskeyRpId,
@@ -114,5 +116,66 @@ void describe('password, OIDC, and WebAuthn helpers', async () => {
     assert.equal(resolvePasskeyRpId('auth.inovacode.dev', 'inovacode.dev'), 'inovacode.dev');
     assert.equal(resolvePasskeyRpId('mail.inovacode.dev', 'inovacode.dev'), 'inovacode.dev');
     assert.equal(resolvePasskeyRpId('localhost', 'inovacode.dev'), 'localhost');
+  });
+});
+
+void describe('assertAdminUser', async () => {
+  await it('throws 401 when user is null or undefined', () => {
+    assert.throws(
+      () => assertAdminUser(null),
+      (err: unknown) => err instanceof AdminAuthError && err.status === 401,
+    );
+    assert.throws(
+      () => assertAdminUser(undefined),
+      (err: unknown) => err instanceof AdminAuthError && err.status === 401,
+    );
+  });
+
+  await it('throws 403 when user role is member', () => {
+    assert.throws(
+      () =>
+        assertAdminUser({
+          id: 'u-1',
+          email: 'member@inovacode.dev',
+          role: 'member',
+          status: 'active',
+        }),
+      (err: unknown) => err instanceof AdminAuthError && err.status === 403,
+    );
+  });
+
+  await it('throws 403 when admin user is disabled or pending', () => {
+    assert.throws(
+      () =>
+        assertAdminUser({
+          id: 'u-2',
+          email: 'disabled@inovacode.dev',
+          role: 'admin',
+          status: 'disabled',
+        }),
+      (err: unknown) => err instanceof AdminAuthError && err.status === 403,
+    );
+    assert.throws(
+      () =>
+        assertAdminUser({
+          id: 'u-3',
+          email: 'pending@inovacode.dev',
+          role: 'admin',
+          status: 'pending',
+        }),
+      (err: unknown) => err instanceof AdminAuthError && err.status === 403,
+    );
+  });
+
+  await it('passes when user is an active admin', () => {
+    const user: { id: string; email: string; role: string; status: string } | null = {
+      id: 'u-4',
+      email: 'admin@inovacode.dev',
+      role: 'admin',
+      status: 'active',
+    };
+    assertAdminUser(user);
+    assert.equal(user.role, 'admin');
+    assert.equal(user.status, 'active');
   });
 });

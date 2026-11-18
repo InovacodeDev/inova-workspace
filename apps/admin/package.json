@@ -1,0 +1,36 @@
+{
+  "name": "@inovamail/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite build && printf 'y\\n' | wrangler d1 migrations apply inovacode --local --persist-to ../mail/.wrangler/state && wrangler dev --port 8789 --persist-to ../mail/.wrangler/state --var LOCAL_DEV_AUTH:true --var LOCAL_DEV_USER_EMAIL:admin@inovacode.dev",
+    "build": "vite build && wrangler deploy --dry-run",
+    "deploy": "vite build && wrangler deploy",
+    "cf-typegen": "wrangler types",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.ts"
+  },
+  "dependencies": {
+    "@inovamail/auth": "workspace:*",
+    "@inovamail/db": "workspace:*",
+    "@inovamail/mail": "workspace:*",
+    "@phosphor-icons/react": "^2.1.10",
+    "drizzle-orm": "^0.45.2",
+    "hono": "^4.10.6",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261116.1",
+    "@tailwindcss/vite": "^4.1.17",
+    "@types/react": "^19.2.2",
+    "@types/react-dom": "^19.2.2",
+    "@vitejs/plugin-react": "^5.1.1",
+    "jose": "^6.1.0",
+    "tailwindcss": "^4.1.17",
+    "vite": "^7.2.4",
+    "wrangler": "^4.50.0"
+  }
+}

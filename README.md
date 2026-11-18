@@ -1,6 +1,6 @@
-# InovaMail (`inovacode.dev`)
+# InovaWorkspace (`inovacode.dev`)
 
-Workspace corporativo da NovaCode construído sobre Cloudflare Workers (plano gratuito), D1, R2, Email Routing e Cloudflare Access. Nesta fase inicial, o envio de e-mails está bloqueado e o sistema opera focado em **recebimento**.
+Workspace corporativo da Inovacode construído sobre Cloudflare Workers, D1 (`inovacode`), R2 (`inovamail-storage`), Email Routing e Cloudflare Access. Inclui o cliente de e-mail e agenda (`apps/mail`, Worker `inovamail`) e o painel administrativo (`apps/admin`, Worker `inovadash`).
 
 ## Pré-requisitos
 
@@ -32,7 +32,7 @@ Envie um e-mail de teste para a caixa local (`admin@inovacode.dev`):
 pnpm run local:email
 ```
 
-Acesse `http://localhost:8787` no navegador para abrir a interface web.
+Acesse `http://localhost:8788` (InovaMail) e `http://localhost:8789` (InovaDash) no navegador.
 
 ## Setup Local sem Docker
 
@@ -40,7 +40,7 @@ Acesse `http://localhost:8787` no navegador para abrir a interface web.
 pnpm install
 pnpm cf-typegen
 pnpm db:generate
-cp apps/workspace/.dev.vars.example apps/workspace/.dev.vars
+cp apps/mail/.dev.vars.example apps/mail/.dev.vars
 pnpm dev
 ```
 
@@ -54,12 +54,15 @@ pnpm run format:check
 pnpm run build
 ```
 
-## Provisionamento na Cloudflare (Recebimento)
+## Provisionamento na Cloudflare
+
+Consulte também `docs/superpowers/plans/runbook-d1-inovacode.md` para criação do D1 `inovacode`, configuração do Cloudflare Zero Trust e deploy ordenado dos Workers.
 
 ```bash
-npx wrangler d1 create inovamail-db
+npx wrangler d1 create inovacode
 npx wrangler r2 bucket create inovamail-storage
 npx wrangler email routing enable inovacode.dev
-npx wrangler secret put CF_ACCESS_AUD --cwd apps/workspace
-pnpm --filter @inovamail/workspace deploy
+npx wrangler secret put CF_ACCESS_AUD --cwd apps/mail
+npx wrangler secret put CF_ACCESS_AUD --cwd apps/admin
+pnpm run deploy:all
 ```

@@ -6,8 +6,8 @@ cd "$ROOT_DIR"
 
 docker compose up -d --build
 
-echo "Aguardando Worker local em http://localhost:8788 ..."
-for _ in $(seq 1 40); do
+echo "Aguardando InovaMail em http://localhost:8788 ..."
+for _ in $(seq 1 60); do
   if curl -sf http://localhost:8788/api/v1/health >/dev/null 2>&1; then
     break
   fi
@@ -15,17 +15,39 @@ for _ in $(seq 1 40); do
 done
 
 if ! curl -sf http://localhost:8788/api/v1/health >/dev/null 2>&1; then
-  echo "Erro: servidor nao respondeu em http://localhost:8788"
+  echo "Erro: InovaMail nao respondeu em http://localhost:8788"
   docker compose logs --tail=50 inovamail
   exit 1
 fi
 
 curl -sf http://localhost:8788/api/v1/me >/dev/null
 
+echo "Aguardando InovaDash em http://localhost:8789 ..."
+for _ in $(seq 1 60); do
+  if curl -sf http://localhost:8789/api/v1/health >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
+
+if ! curl -sf http://localhost:8789/api/v1/health >/dev/null 2>&1; then
+  echo "Erro: InovaDash nao respondeu em http://localhost:8789"
+  docker compose logs --tail=50 inovadash
+  exit 1
+fi
+
+if ! curl -sf http://localhost:8789/api/v1/me >/dev/null; then
+  echo "Erro: InovaDash falhou ao verificar /api/v1/me"
+  docker compose logs --tail=50 inovadash
+  exit 1
+fi
+
 echo ""
-echo "InovaMail rodando em Docker (Cloudflare local):"
-echo "  Web UI:        http://localhost:8788"
-echo "  Health:        http://localhost:8788/api/v1/health"
+echo "Ambiente local rodando em Docker (Cloudflare local):"
+echo "  InovaMail UI:  http://localhost:8788"
+echo "  InovaMail API: http://localhost:8788/api/v1/health"
+echo "  InovaDash UI:  http://localhost:8789"
+echo "  InovaDash API: http://localhost:8789/api/v1/health"
 echo "  Simular email: pnpm run local:email"
-echo "  Logs:          docker compose logs -f inovamail"
+echo "  Logs:          docker compose logs -f inovamail inovadash"
 echo "  Parar:         docker compose down"
