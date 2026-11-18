@@ -27,10 +27,38 @@ export class AccessAuthError extends Error {
   }
 }
 
+const jwksCache = new Map<string, ReturnType<typeof createRemoteJWKSet>>();
+
+function getRemoteJwks(normalizedIssuer: string): ReturnType<typeof createRemoteJWKSet> {
+  const cached = jwksCache.get(normalizedIssuer);
+  if (cached) {
+    return cached;
+  }
+  const created = createRemoteJWKSet(new URL(`${normalizedIssuer}/cdn-cgi/access/certs`));
+  jwksCache.set(normalizedIssuer, created);
+  return created;
+}
+
 export function extractAccessToken(headers: Headers): string | null {
   const headerToken = headers.get('cf-access-jwt-assertion');
   if (headerToken && headerToken.trim().length > 0) {
     return headerToken.trim();
+  }
+  const cookieHeader = headers.get('cookie');
+  if (cookieHeader) {
+    for (const part of cookieHeader.split(';')) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith('CF_Authorization=')) {
+        const rawCookieToken = trimmed.slice('CF_Authorization='.length).trim();
+        if (rawCookieToken.length > 0) {
+          try {
+            return decodeURIComponent(rawCookieToken);
+          } catch {
+            return rawCookieToken;
+          }
+        }
+      }
+    }
   }
   return null;
 }
@@ -41,14 +69,20 @@ export async function verifyAccessToken(input: VerifyAccessInput): Promise<Acces
   }
 
   const normalizedIssuer = input.teamDomain.replace(/\/+$/, '');
-  const jwks =
-    input.jwks ?? createRemoteJWKSet(new URL(`${normalizedIssuer}/cdn-cgi/access/certs`));
+  const jwks = input.jwks ?? getRemoteJwks(normalizedIssuer);
+  const audiences = input.audience
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const audience =
+    audiences.length === 1 ? audiences[0] : audiences.length > 1 ? audiences : input.audience;
 
   let payload: Record<string, unknown>;
   try {
     const verified = await jwtVerify(input.token, jwks, {
       issuer: normalizedIssuer,
-      audience: input.audience,
+      audience,
+      clockTolerance: 60,
     });
     payload = verified.payload;
   } catch (error: unknown) {

@@ -6,6 +6,7 @@ import {
   AccessAuthError,
   AdminAuthError,
   assertAdminUser,
+  extractAccessToken,
   generateOidcSigningKeyPair,
   hashPassword,
   resolvePasskeyRpId,
@@ -69,6 +70,44 @@ void describe('verifyAccessToken', async () => {
         }),
       (err: unknown) => err instanceof AccessAuthError && err.code === 'domain_not_allowed',
     );
+  });
+
+  await it('extracts token from CF_Authorization cookie and supports comma-separated audiences', async () => {
+    const cookieHeaders = new Headers({
+      cookie: 'other=1; CF_Authorization=jwt.cookie.value; theme=dark',
+    });
+    assert.equal(extractAccessToken(cookieHeaders), 'jwt.cookie.value');
+
+    const bothHeaders = new Headers({
+      'cf-access-jwt-assertion': 'jwt.header.value',
+      cookie: 'CF_Authorization=jwt.cookie.value',
+    });
+    assert.equal(extractAccessToken(bothHeaders), 'jwt.header.value');
+
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const jwk = await exportJWK(publicKey);
+    jwk.kid = 'test-key';
+    jwk.alg = 'RS256';
+    const jwks = createLocalJWKSet({ keys: [jwk] });
+
+    const token = await new SignJWT({ email: 'tito@inovacode.dev' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
+      .setIssuer('https://novacode.cloudflareaccess.com')
+      .setAudience('aud-2')
+      .setSubject('user-789')
+      .setExpirationTime('10m')
+      .sign(privateKey);
+
+    const identity = await verifyAccessToken({
+      token,
+      teamDomain: 'https://novacode.cloudflareaccess.com/',
+      audience: 'aud-1, aud-2',
+      allowedDomain: 'inovacode.dev',
+      jwks,
+    });
+
+    assert.equal(identity.email, 'tito@inovacode.dev');
+    assert.equal(identity.subject, 'user-789');
   });
 });
 
