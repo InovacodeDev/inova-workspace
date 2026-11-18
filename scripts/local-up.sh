@@ -22,7 +22,7 @@ fi
 
 curl -sf http://localhost:8788/api/v1/me >/dev/null
 
-echo "Aguardando InovaDash em http://localhost:8789 ..."
+echo "Aguardando InovaAdmin em http://localhost:8789 ..."
 for _ in $(seq 1 60); do
   if curl -sf http://localhost:8789/api/v1/health >/dev/null 2>&1; then
     break
@@ -31,14 +31,14 @@ for _ in $(seq 1 60); do
 done
 
 if ! curl -sf http://localhost:8789/api/v1/health >/dev/null 2>&1; then
-  echo "Erro: InovaDash nao respondeu em http://localhost:8789"
-  docker compose logs --tail=50 inovadash
+  echo "Erro: InovaAdmin nao respondeu em http://localhost:8789"
+  docker compose logs --tail=50 inovaadmin
   exit 1
 fi
 
 if ! curl -sf http://localhost:8789/api/v1/me >/dev/null; then
-  echo "Erro: InovaDash falhou ao verificar /api/v1/me"
-  docker compose logs --tail=50 inovadash
+  echo "Erro: InovaAdmin falhou ao verificar /api/v1/me"
+  docker compose logs --tail=50 inovaadmin
   exit 1
 fi
 
@@ -86,12 +86,12 @@ echo ""
 echo "Ambiente local rodando em Docker (Cloudflare local):"
 echo "  InovaMail UI:    http://localhost:8788"
 echo "  InovaMail API:   http://localhost:8788/api/v1/health"
-echo "  InovaDash UI:    http://localhost:8789"
-echo "  InovaDash API:   http://localhost:8789/api/v1/health"
+echo "  InovaAdmin UI:   http://localhost:8789"
+echo "  InovaAdmin API:  http://localhost:8789/api/v1/health"
 echo "  InovaDocs UI:    http://localhost:8790"
 echo "  InovaDocs API:   http://localhost:8790/api/v1/health"
 echo "  InovaKanban UI:  http://localhost:8791"
 echo "  InovaKanban API: http://localhost:8791/api/v1/health"
 echo "  Simular email:   pnpm run local:email"
-echo "  Logs:            docker compose logs -f inovamail inovadash inovadocs inovakanban"
+echo "  Logs:            docker compose logs -f inovamail inovaadmin inovadocs inovakanban"
 echo "  Parar:           docker compose down"

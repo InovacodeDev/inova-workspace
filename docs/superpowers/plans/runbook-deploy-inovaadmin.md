@@ -1,4 +1,4 @@
-# Runbook de Publicação: InovaDash (`apps/admin`)
+# Runbook de Publicação: InovaAdmin (`apps/admin`)
 
 ATENÇÃO: Não libere o domínio `@inovacode.dev` inteiro no Cloudflare Zero Trust Access. Restrinja a política `Allow` apenas aos e-mails de administradores.
 
@@ -21,7 +21,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 | Recurso                | Valor                                        |
 | ---------------------- | -------------------------------------------- |
 | Pacote                 | `@inovamail/admin`                           |
-| Worker                 | `inovadash`                                  |
+| Worker                 | `inovaadmin`                                 |
 | Domínio e `APP_URL`    | `https://admin.inovacode.dev`                |
 | Domínio permitido      | `inovacode.dev`                              |
 | Time Cloudflare Access | `https://inovacode-dev.cloudflareaccess.com` |
@@ -36,7 +36,7 @@ Abra `apps/admin/wrangler.jsonc` para leitura. Confirme os valores esperados na 
 
 | Campo                            | Valor esperado                               |
 | -------------------------------- | -------------------------------------------- |
-| `name`                           | `inovadash`                                  |
+| `name`                           | `inovaadmin`                                 |
 | `d1_databases[0].binding`        | `DB`                                         |
 | `d1_databases[0].database_name`  | `inovacode`                                  |
 | `d1_databases[0].database_id`    | `aacb26a0-d87f-4fb2-894a-b22bde2da141`       |
@@ -82,7 +82,7 @@ pnpm --filter @inovamail/admin build
 
 Se alguma verificação falhar, corrija o erro antes do deploy.
 
-Publique o Worker `inovadash` na Cloudflare.
+Publique o Worker `inovaadmin` na Cloudflare.
 
 ```bash
 pnpm run deploy:admin
@@ -90,7 +90,7 @@ pnpm run deploy:admin
 
 ## Passo 4: Vincular o domínio personalizado
 
-Acesse o Worker `inovadash` no painel Cloudflare Workers & Pages.
+Acesse o Worker `inovaadmin` no painel Cloudflare Workers & Pages.
 
 - Abra `Settings` e selecione `Domains & Routes`.
 - Adicione `admin.inovacode.dev` em `Custom Domains`.
@@ -116,7 +116,7 @@ Copie o valor hexadecimal de 64 caracteres no parâmetro `kid=<AUD>` da URL reto
 
 ## Passo 6: Registrar o segredo `CF_ACCESS_AUD`
 
-Grave o valor `AUD` como segredo do Worker `inovadash`.
+Grave o valor `AUD` como segredo do Worker `inovaadmin`.
 
 ```bash
 pnpm --filter @inovamail/admin exec wrangler secret put CF_ACCESS_AUD
@@ -143,7 +143,7 @@ Execute o checklist abaixo após publicar o Worker e configurar o segredo `CF_AC
 
 Reverta o deployment do Worker se ocorrer falha crítica em produção.
 
-Liste os deployments recentes do Worker `inovadash`.
+Liste os deployments recentes do Worker `inovaadmin`.
 
 ```bash
 pnpm --filter @inovamail/admin exec wrangler deployments list

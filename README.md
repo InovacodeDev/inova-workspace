@@ -1,6 +1,6 @@
 # InovaWorkspace (`inovacode.dev`)
 
-Workspace corporativo da Inovacode construído sobre Cloudflare Workers, D1 (`inovacode`), R2 (`inovamail-storage`), Email Routing e Cloudflare Access. Inclui o cliente de e-mail e agenda (`apps/mail`, Worker `inovamail`), o painel administrativo (`apps/admin`, Worker `inovadash`), a base de conhecimento (`apps/docs`, Worker `inovadocs`) e o gestor ágil de projetos e issues (`apps/kanban`, Worker `inovakanban`).
+Workspace corporativo da Inovacode construído sobre Cloudflare Workers, D1 (`inovacode`), R2 (`inovamail-storage`), Email Routing e Cloudflare Access. Inclui o cliente de e-mail e agenda (`apps/mail`, Worker `inovamail`), o painel administrativo (`apps/admin`, Worker `inovaadmin`), a base de conhecimento (`apps/docs`, Worker `inovadocs`) e o gestor ágil de projetos e issues (`apps/kanban`, Worker `inovakanban`).
 
 ## Pré-requisitos
 
@@ -32,7 +32,7 @@ Envie um e-mail de teste para a caixa local (`admin@inovacode.dev`):
 pnpm run local:email
 ```
 
-Acesse `http://localhost:8788` (InovaMail), `http://localhost:8789` (InovaDash), `http://localhost:8790` (InovaDocs) e `http://localhost:8791` (InovaKanban) no navegador.
+Acesse `http://localhost:8788` (InovaMail), `http://localhost:8789` (InovaAdmin), `http://localhost:8790` (InovaDocs) e `http://localhost:8791` (InovaKanban) no navegador.
 
 ## Setup Local sem Docker
 
@@ -59,7 +59,7 @@ pnpm run build
 Consulte os guias abaixo para provisionamento, migrações e publicação:
 
 - `docs/superpowers/plans/runbook-d1-inovacode.md` — banco D1 `inovacode`, Cloudflare Zero Trust e deploy base.
-- `docs/superpowers/plans/runbook-deploy-inovadash.md` — publicação do InovaDash (`apps/admin`).
+- `docs/superpowers/plans/runbook-deploy-inovaadmin.md` — publicação do InovaAdmin (`apps/admin`).
 - `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
 - `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaKanban (`apps/kanban`).
 

@@ -19,7 +19,7 @@ export function BrandLogo({ compact = false, size = 32 }: BrandLogoProps) {
         width={size}
         height={Math.round((size * 88) / 104)}
         role="img"
-        aria-label="InovaDash"
+        aria-label="InovaAdmin"
         className="block shrink-0"
       >
         <defs>
@@ -85,7 +85,7 @@ export function BrandLogo({ compact = false, size = 32 }: BrandLogoProps) {
       </svg>
       {!compact && (
         <span className="font-display text-[20px] font-semibold leading-none tracking-[-0.025em] text-text-primary">
-          Inova<span className="text-text-link">Dash</span>
+          Inova<span className="text-text-link">Admin</span>
         </span>
       )}
     </span>

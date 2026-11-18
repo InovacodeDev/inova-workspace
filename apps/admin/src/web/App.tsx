@@ -165,7 +165,7 @@ export function App() {
   if (!me) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas text-body-md text-text-secondary">
-        Carregando InovaDash...
+        Carregando InovaAdmin...
       </div>
     );
   }
@@ -204,7 +204,7 @@ export function App() {
           </div>
         </div>
 
-        <nav aria-label="Seções do InovaDash" className="space-y-1">
+        <nav aria-label="Seções do InovaAdmin" className="space-y-1">
           {NAV_ITEMS.map((item) => {
             const active = item.id === activeSection;
             return (
@@ -278,7 +278,7 @@ export function App() {
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <h1 className="truncate text-heading-md text-text-primary">
-                  {currentNav?.label ?? 'InovaDash'}
+                  {currentNav?.label ?? 'InovaAdmin'}
                 </h1>
                 {me.localDev && <LabelChip name="Desenvolvimento local" tone="warning" />}
               </div>

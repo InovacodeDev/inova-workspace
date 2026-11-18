@@ -17,7 +17,7 @@ function createApp(options: AppOptions = {}) {
   const instance = new Hono<HonoAppContext>();
 
   instance.get('/api/v1/health', (c) => {
-    return c.json({ ok: true, app: 'inovadash' });
+    return c.json({ ok: true, app: 'inovaadmin' });
   });
 
   instance.use('/api/v1/*', createAdminAuthMiddleware(options));

@@ -774,7 +774,7 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
         }}
         onConfirm={() => void commitDetailEdit()}
         title="Remover perfil administrador"
-        description="Rebaixar esta conta para Membro remove o acesso ao InovaDash. Continuar?"
+        description="Rebaixar esta conta para Membro remove o acesso ao InovaAdmin. Continuar?"
         confirmLabel="Confirmar rebaixamento"
         error={confirmError}
         busy={savingDetail}

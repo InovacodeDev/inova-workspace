@@ -236,7 +236,7 @@ void describe('feature flag helpers', async () => {
         },
         {
           key: 'dash',
-          name: 'InovaDash',
+          name: 'InovaAdmin',
           description: 'Painel admin',
           enabledGlobally: false,
           updatedAt: globalDate,
@@ -282,7 +282,7 @@ void describe('feature flag helpers', async () => {
     });
     assert.deepEqual(merged[2], {
       key: 'dash',
-      name: 'InovaDash',
+      name: 'InovaAdmin',
       description: 'Painel admin',
       enabledGlobally: false,
       userOverride: true,
@@ -300,7 +300,7 @@ void describe('feature flag helpers', async () => {
     const { d1 } = createStubD1((sql) => {
       if (sql.includes('"app_features"')) {
         return [
-          ['dash', 'InovaDash', 'Painel administrativo', 0, globalTs],
+          ['dash', 'InovaAdmin', 'Painel administrativo', 0, globalTs],
           ['mail', 'InovaMail', 'Correio corporativo', 1, globalTs],
         ];
       }
@@ -316,7 +316,7 @@ void describe('feature flag helpers', async () => {
     assert.equal(effective.length, 2);
     assert.deepEqual(effective[0], {
       key: 'dash',
-      name: 'InovaDash',
+      name: 'InovaAdmin',
       description: 'Painel administrativo',
       enabledGlobally: false,
       userOverride: true,

@@ -779,11 +779,11 @@ export function SettingsView({
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="space-y-1">
                   <h2 className="text-heading-sm text-text-primary">
-                    Administração do Workspace (InovaDash)
+                    Administração do Workspace (InovaAdmin)
                   </h2>
                   <p className="text-body-sm text-text-secondary">
                     Contas corporativas, aplicações OIDC/SSO, caixas compartilhadas, feature flags e
-                    logs de auditoria são gerenciados centralmente no InovaDash.
+                    logs de auditoria são gerenciados centralmente no InovaAdmin.
                   </p>
                 </div>
                 <a
@@ -794,8 +794,8 @@ export function SettingsView({
                 >
                   <span>
                     {localDev
-                      ? 'Abrir InovaDash (localhost:8789)'
-                      : `Abrir InovaDash (admin.${domain})`}
+                      ? 'Abrir InovaAdmin (localhost:8789)'
+                      : `Abrir InovaAdmin (admin.${domain})`}
                   </span>
                   <ArrowSquareOut size={16} />
                 </a>

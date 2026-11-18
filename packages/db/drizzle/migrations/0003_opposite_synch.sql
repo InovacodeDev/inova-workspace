@@ -44,4 +44,4 @@ INSERT OR IGNORE INTO `app_features` (`key`, `name`, `description`, `enabled_glo
 	('calendar', 'InovaAgenda', 'Calendários, eventos e convites', 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
 	('drive', 'InovaDrive', 'Armazenamento e compartilhamento de arquivos', 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
 	('sso', 'InovaSSO', 'Provedor OIDC, Passkeys e login único', 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000),
-	('dash', 'InovaDash', 'Painel administrativo do workspace', 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000);
+	('dash', 'InovaAdmin', 'Painel administrativo do workspace', 1, CAST(strftime('%s', 'now') AS INTEGER) * 1000);

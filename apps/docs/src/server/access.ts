@@ -184,7 +184,7 @@ export async function ensureInitialDocsSeed(db: AppDb, userId: string): Promise<
     '| Aplicação | Domínio | Porta local |',
     '| --- | --- | --- |',
     '| InovaMail | `mail.inovacode.dev` | `8788` |',
-    '| InovaDash | `admin.inovacode.dev` | `8789` |',
+    '| InovaAdmin | `admin.inovacode.dev` | `8789` |',
     '| InovaDocs | `docs.inovacode.dev` | `8790` |',
     '',
     '### Boas práticas de documentação',

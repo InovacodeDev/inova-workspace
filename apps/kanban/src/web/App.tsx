@@ -229,7 +229,7 @@ export function App() {
           <h1 className="text-heading-md text-text-primary">Módulo InovaKanban desativado</h1>
           <p className="text-body-sm text-text-secondary">
             O acesso ao InovaKanban está bloqueado para {me.user.email}. Solicite a liberação da
-            flag <code className="text-mono-sm">kanban</code> no painel InovaDash.
+            flag <code className="text-mono-sm">kanban</code> no painel InovaAdmin.
           </p>
           <div className="flex gap-2">
             <a
@@ -342,7 +342,7 @@ export function App() {
               rel="noreferrer"
               className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
             >
-              <span>InovaDash</span>
+              <span>InovaAdmin</span>
               <ArrowSquareOut size={14} />
             </a>
           )}

@@ -100,9 +100,9 @@ Se alguma contagem divergir, não publique os Workers e restaure a referência p
 
 ## Passo 6: Configurar Custom Domain e Cloudflare Access para `admin.inovacode.dev`
 
-ATENÇÃO: Não libere o domínio `@inovacode.dev` inteiro na política de acesso do InovaDash.
+ATENÇÃO: Não libere o domínio `@inovacode.dev` inteiro na política de acesso do InovaAdmin.
 
-1. Acesse o Cloudflare Dashboard e abra **Workers & Pages** -> `inovadash` -> **Settings** -> **Domains & Routes**.
+1. Acesse o Cloudflare Dashboard e abra **Workers & Pages** -> `inovaadmin` -> **Settings** -> **Domains & Routes**.
 2. Clique em **Add** -> **Custom Domain** e informe `admin.inovacode.dev`.
 3. Acesse **Cloudflare Zero Trust** -> **Access** -> **Applications** e clique em **Add an application**.
 4. Selecione **Self-hosted** e configure o Application Domain como `admin.inovacode.dev`.
@@ -111,7 +111,7 @@ ATENÇÃO: Não libere o domínio `@inovacode.dev` inteiro na política de acess
 7. Salve a aplicação e copie o valor de **Application Audience (AUD) Tag**.
 8. Confirme que `CF_TEAM_DOMAIN` em `apps/admin/wrangler.jsonc` aponta para `https://inovacode-dev.cloudflareaccess.com`.
 
-## Passo 7: Configurar o segredo `CF_ACCESS_AUD` no Worker `inovadash`
+## Passo 7: Configurar o segredo `CF_ACCESS_AUD` no Worker `inovaadmin`
 
 Cada Worker valida um Audience próprio no Cloudflare Access.
 
@@ -136,7 +136,7 @@ Execute os comandos `pnpm` abaixo na raiz do monorepo.
 pnpm run deploy
 ```
 
-4. Publique o Worker `inovadash` em seguida na raiz do monorepo:
+4. Publique o Worker `inovaadmin` em seguida na raiz do monorepo:
 
 ```bash
 pnpm run deploy:admin
@@ -150,8 +150,8 @@ pnpm run deploy:all
 
 ## Passo 9: Validar integração OIDC e permissões de administrador
 
-O InovaDash autentica administradores pelo JWT do Cloudflare Access e pela tabela `users` (`role = 'admin'` e `status = 'active'`).
-O InovaDash não exige um cliente OIDC separado na tabela `oidc_clients`.
+O InovaAdmin autentica administradores pelo JWT do Cloudflare Access e pela tabela `users` (`role = 'admin'` e `status = 'active'`).
+O InovaAdmin não exige um cliente OIDC separado na tabela `oidc_clients`.
 
 Se clientes externos usam SSO via InovaMail, execute o comando abaixo dentro de `apps/mail` ou `apps/admin` para listar `oidc_clients`:
 

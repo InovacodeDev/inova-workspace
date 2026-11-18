@@ -18,11 +18,11 @@ services:
       - ./packages/mail/src:/app/packages/mail/src
       - wrangler_state:/app/apps/mail/.wrangler
 
-  inovadash:
+  inovaadmin:
     build:
       context: .
       dockerfile: Dockerfile.dev
-    container_name: inovadash-local
+    container_name: inovaadmin-local
     command: ['bash', '/app/scripts/docker-admin-dev.sh']
     ports:
       - '8789:8789'

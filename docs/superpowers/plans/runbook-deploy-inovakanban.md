@@ -17,7 +17,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 - Confirme a existência do banco D1 `inovacode` com `database_id` `aacb26a0-d87f-4fb2-894a-b22bde2da141`.
 - Confirme a existência do bucket R2 `inovamail-storage`.
 - Confirme o acesso ao painel Cloudflare Zero Trust do time `inovacode-dev`.
-- Confirme que os Workers `inovamail` e `inovadash` operam no mesmo banco D1.
+- Confirme que os Workers `inovamail` e `inovaadmin` operam no mesmo banco D1.
 
 ## Visão geral dos recursos
 
@@ -32,7 +32,7 @@ CUIDADO: Não edite arquivos `.env*` reais durante o processo. Configure segredo
 | Binding R2             | `BUCKET` (`inovamail-storage`)               |
 | Segredo obrigatório    | `CF_ACCESS_AUD`                              |
 | Migration              | `0005_inovakanban.sql`                       |
-| Flag no InovaDash      | `kanban`                                     |
+| Flag no InovaAdmin     | `kanban`                                     |
 
 ## Passo 1: Verificar bindings e variáveis em `apps/kanban/wrangler.jsonc`
 
@@ -135,7 +135,7 @@ Acesse o Worker `inovakanban` no painel Cloudflare Workers & Pages.
 - Adicione `kanban.inovacode.dev` em `Custom Domains`.
 - Aguarde a ativação do registro DNS e do certificado TLS.
 
-## Passo 7: Validar a flag `kanban` no InovaDash
+## Passo 7: Validar a flag `kanban` no InovaAdmin
 
 Acesse `https://admin.inovacode.dev` com uma conta administradora.
 
@@ -163,7 +163,7 @@ Confirme resposta HTTP `200`. Execute o checklist funcional abaixo no navegador:
 
 Desative o módulo ou reverta o Worker se ocorrer falha crítica em produção.
 
-### Opção 1: Desativar o módulo no InovaDash
+### Opção 1: Desativar o módulo no InovaAdmin
 
 - Acesse `https://admin.inovacode.dev`.
 - Desative a flag `kanban` em `app_features`.

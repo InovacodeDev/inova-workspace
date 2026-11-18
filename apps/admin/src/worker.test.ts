@@ -245,7 +245,7 @@ async function createJwtTestHarness() {
   return { testApp, signToken };
 }
 
-void describe('inovadash admin worker routes', async () => {
+void describe('inovaadmin admin worker routes', async () => {
   await it('returns public health payload on GET /api/v1/health', async () => {
     const { d1 } = createSqliteD1();
     const response = await app.fetch(
@@ -254,7 +254,7 @@ void describe('inovadash admin worker routes', async () => {
     );
     assert.equal(response.status, 200);
     const body = await response.json<{ ok: boolean; app: string }>();
-    assert.deepEqual(body, { ok: true, app: 'inovadash' });
+    assert.deepEqual(body, { ok: true, app: 'inovaadmin' });
   });
 
   await it('returns 500 when CF_ACCESS_AUD is missing outside localhost', async () => {

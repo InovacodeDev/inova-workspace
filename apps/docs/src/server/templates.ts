@@ -79,7 +79,7 @@ export const DOC_TEMPLATES: ReadonlyArray<DocTemplateDefinition> = [
       '',
       '## Passo a passo de mitigação',
       '',
-      '1. Verifique os logs de auditoria no InovaDash.',
+      '1. Verifique os logs de auditoria no InovaAdmin.',
       '2. Isole o Worker afetado.',
       '3. Valide o endpoint `/api/v1/health`.',
       '',
