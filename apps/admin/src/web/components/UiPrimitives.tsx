@@ -626,6 +626,7 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
+  error?: string | null;
   busy?: boolean;
 }
 
@@ -636,12 +637,16 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  error = null,
   busy = false,
 }: ConfirmDialogProps) {
   return (
     <ModalDialog open={open} onClose={onClose} title={title} widthClass="max-w-[440px]">
       <div className="space-y-4">
         <p className="text-body-md text-text-secondary">{description}</p>
+        {error && (
+          <div className="rounded-[10px] bg-danger-bg p-3 text-body-sm text-danger-fg">{error}</div>
+        )}
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancelar

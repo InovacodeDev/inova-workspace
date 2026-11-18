@@ -67,6 +67,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
     mailbox: SharedMailboxItem;
     member: SharedMailboxMember;
   } | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   const loadAll = useCallback(async () => {
@@ -174,6 +175,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
   };
 
   const handleDeleteMailbox = async (mailbox: SharedMailboxItem) => {
+    setConfirmError(null);
     setActionBusy(true);
     try {
       await apiFetch(`/api/v1/shared-mailboxes/${mailbox.id}`, { method: 'DELETE' });
@@ -181,10 +183,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
       await loadAll();
       onShowToast({ text: 'Caixa compartilhada excluída.' });
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao excluir caixa.',
-        tone: 'error',
-      });
+      setConfirmError(err instanceof Error ? err.message : 'Erro ao excluir caixa.');
     } finally {
       setActionBusy(false);
     }
@@ -230,6 +229,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
   };
 
   const handleRemoveMember = async (options: { mailboxId: string; userId: string }) => {
+    setConfirmError(null);
     setActionBusy(true);
     try {
       await apiFetch(`/api/v1/shared-mailboxes/${options.mailboxId}/members/${options.userId}`, {
@@ -239,10 +239,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
       await loadAll();
       onShowToast({ text: 'Membro removido da caixa.' });
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao remover membro.',
-        tone: 'error',
-      });
+      setConfirmError(err instanceof Error ? err.message : 'Erro ao remover membro.');
     } finally {
       setActionBusy(false);
     }
@@ -260,7 +257,13 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
             </p>
           </div>
         </div>
-        <Button variant="primary" onClick={() => setCreateOpen(true)}>
+        <Button
+          variant="primary"
+          onClick={() => {
+            setCreateError(null);
+            setCreateOpen(true);
+          }}
+        >
           <Plus size={16} />
           <span>Nova caixa compartilhada</span>
         </Button>
@@ -304,7 +307,10 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
                     <IconButton
                       label={`Excluir ${mailbox.address}`}
                       size="sm"
-                      onClick={() => setConfirmDeleteMailbox(mailbox)}
+                      onClick={() => {
+                        setConfirmError(null);
+                        setConfirmDeleteMailbox(mailbox);
+                      }}
                     >
                       <Trash size={16} className="text-danger-fg" />
                     </IconButton>
@@ -351,7 +357,10 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
                           <IconButton
                             label={`Remover ${member.email}`}
                             size="sm"
-                            onClick={() => setConfirmRemoveMember({ mailbox, member })}
+                            onClick={() => {
+                              setConfirmError(null);
+                              setConfirmRemoveMember({ mailbox, member });
+                            }}
                           >
                             <Trash size={15} className="text-danger-fg" />
                           </IconButton>
@@ -401,7 +410,10 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
 
       <ModalDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError(null);
+        }}
         title="Nova caixa compartilhada"
       >
         <form onSubmit={(event) => void handleCreateMailbox(event)} className="space-y-4">
@@ -479,7 +491,14 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={creating}
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError(null);
+              }}
+            >
               Cancelar
             </Button>
             <Button type="submit" variant="primary" disabled={creating}>
@@ -525,7 +544,10 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
 
       <ConfirmDialog
         open={Boolean(confirmDeleteMailbox)}
-        onClose={() => setConfirmDeleteMailbox(null)}
+        onClose={() => {
+          setConfirmDeleteMailbox(null);
+          setConfirmError(null);
+        }}
         onConfirm={() => {
           if (confirmDeleteMailbox) {
             void handleDeleteMailbox(confirmDeleteMailbox);
@@ -538,12 +560,16 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
             : ''
         }
         confirmLabel="Excluir caixa"
+        error={confirmError}
         busy={actionBusy}
       />
 
       <ConfirmDialog
         open={Boolean(confirmRemoveMember)}
-        onClose={() => setConfirmRemoveMember(null)}
+        onClose={() => {
+          setConfirmRemoveMember(null);
+          setConfirmError(null);
+        }}
         onConfirm={() => {
           if (confirmRemoveMember) {
             void handleRemoveMember({
@@ -559,6 +585,7 @@ export function SharedMailboxesPanel({ domain, onShowToast }: SharedMailboxesPan
             : ''
         }
         confirmLabel="Remover membro"
+        error={confirmError}
         busy={actionBusy}
       />
     </div>

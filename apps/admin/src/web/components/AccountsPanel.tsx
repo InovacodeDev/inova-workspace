@@ -98,10 +98,13 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
   const [editRecovery, setEditRecovery] = useState('');
   const [editRole, setEditRole] = useState<AccountRole>('member');
   const [savingDetail, setSavingDetail] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [detailSuccess, setDetailSuccess] = useState<string | null>(null);
 
   const [confirmDisableTarget, setConfirmDisableTarget] = useState<AdminAccountItem | null>(null);
   const [confirmRevokeTarget, setConfirmRevokeTarget] = useState<AdminAccountItem | null>(null);
   const [confirmDemoteSave, setConfirmDemoteSave] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
 
   const loadAccounts = useCallback(async () => {
@@ -136,10 +139,14 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
       });
   };
 
-  const openAccountDetail = async (accountId: string) => {
+  const openAccountDetail = async (accountId: string, preserveFeedback = false) => {
     setDetailOpen(true);
     setDetailLoading(true);
-    setDetail(null);
+    if (!preserveFeedback) {
+      setDetail(null);
+      setDetailError(null);
+      setDetailSuccess(null);
+    }
     try {
       const res = await apiFetch<AccountDetailResponse>(`/api/v1/accounts/${accountId}`);
       setDetail(res);
@@ -227,6 +234,7 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
     target: AdminAccountItem,
     nextStatus: 'active' | 'disabled',
   ) => {
+    setConfirmError(null);
     setActionBusy(true);
     try {
       await apiFetch(`/api/v1/accounts/${target.id}`, {
@@ -236,16 +244,18 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
       setConfirmDisableTarget(null);
       await loadAccounts();
       if (detail?.account.id === target.id) {
-        await openAccountDetail(target.id);
+        await openAccountDetail(target.id, true);
       }
       onShowToast({
         text: nextStatus === 'disabled' ? 'Conta desativada.' : 'Conta reativada.',
       });
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao alterar status da conta.',
-        tone: 'error',
-      });
+      const message = err instanceof Error ? err.message : 'Erro ao alterar status da conta.';
+      if (nextStatus === 'disabled') {
+        setConfirmError(message);
+      } else {
+        onShowToast({ text: message, tone: 'error' });
+      }
     } finally {
       setActionBusy(false);
     }
@@ -253,6 +263,9 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
 
   const commitDetailEdit = async () => {
     if (!detail) return;
+    setDetailError(null);
+    setDetailSuccess(null);
+    setConfirmError(null);
     setSavingDetail(true);
     try {
       await apiFetch(`/api/v1/accounts/${detail.account.id}`, {
@@ -265,13 +278,15 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
       });
       setConfirmDemoteSave(false);
       await loadAccounts();
-      await openAccountDetail(detail.account.id);
-      onShowToast({ text: 'Dados da conta atualizados.' });
+      await openAccountDetail(detail.account.id, true);
+      setDetailSuccess('Dados da conta atualizados.');
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao atualizar conta.',
-        tone: 'error',
-      });
+      const message = err instanceof Error ? err.message : 'Erro ao atualizar conta.';
+      if (confirmDemoteSave) {
+        setConfirmError(message);
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setSavingDetail(false);
     }
@@ -280,7 +295,10 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
   const handleDetailSubmit = (event: FormEvent) => {
     event.preventDefault();
     if (!detail) return;
+    setDetailError(null);
+    setDetailSuccess(null);
     if (detail.account.role === 'admin' && editRole === 'member') {
+      setConfirmError(null);
       setConfirmDemoteSave(true);
       return;
     }
@@ -288,6 +306,9 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
   };
 
   const handleRevokeSessions = async (target: AdminAccountItem) => {
+    setConfirmError(null);
+    setDetailError(null);
+    setDetailSuccess(null);
     setActionBusy(true);
     try {
       const res = await apiFetch<{ ok: true; revokedSessions: number }>(
@@ -297,16 +318,11 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
       setConfirmRevokeTarget(null);
       await loadAccounts();
       if (detail?.account.id === target.id) {
-        await openAccountDetail(target.id);
+        await openAccountDetail(target.id, true);
       }
-      onShowToast({
-        text: `${res.revokedSessions} sessão(ões) SSO revogada(s).`,
-      });
+      setDetailSuccess(`${res.revokedSessions} sessão(ões) SSO revogada(s).`);
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao revogar sessões.',
-        tone: 'error',
-      });
+      setConfirmError(err instanceof Error ? err.message : 'Erro ao revogar sessões.');
     } finally {
       setActionBusy(false);
     }
@@ -362,8 +378,14 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
           </div>
 
           <p className="text-body-sm text-text-secondary">
-            Envie este link para o e-mail pessoal{' '}
-            <strong className="text-text-primary">{issuedActivation.recoveryEmail ?? ''}</strong>.
+            {issuedActivation.recoveryEmail ? (
+              <>
+                Envie este link para o e-mail pessoal{' '}
+                <strong className="text-text-primary">{issuedActivation.recoveryEmail}</strong>.
+              </>
+            ) : (
+              'Envie este link para o e-mail pessoal do usuário.'
+            )}{' '}
             Este token expira em {formatDateTime(issuedActivation.expiresAt)} e não pode ser exibido
             novamente após fechar.
           </p>
@@ -385,7 +407,13 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
               </p>
             </div>
           </div>
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+          >
             <Plus size={16} />
             <span>Nova conta</span>
           </Button>
@@ -477,7 +505,10 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => setConfirmDisableTarget(item)}
+                        onClick={() => {
+                          setConfirmError(null);
+                          setConfirmDisableTarget(item);
+                        }}
                       >
                         Desativar
                       </Button>
@@ -492,7 +523,10 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
 
       <ModalDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError(null);
+        }}
         title="Criar conta corporativa"
       >
         <form onSubmit={(event) => void handleCreateAccount(event)} className="space-y-4">
@@ -530,7 +564,14 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
             onChange={setNewRole}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={creating}
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError(null);
+              }}
+            >
               Cancelar
             </Button>
             <Button type="submit" variant="primary" disabled={creating}>
@@ -550,6 +591,16 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
           <p className="py-4 text-body-sm text-text-secondary">Carregando detalhes...</p>
         ) : (
           <div className="space-y-5">
+            {detailError && (
+              <div className="rounded-[10px] bg-danger-bg p-3 text-body-sm text-danger-fg">
+                {detailError}
+              </div>
+            )}
+            {detailSuccess && (
+              <div className="rounded-[10px] bg-success-bg p-3 text-body-sm text-success-fg">
+                {detailSuccess}
+              </div>
+            )}
             <form onSubmit={handleDetailSubmit} className="space-y-4">
               <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3 text-body-sm text-text-secondary">
                 <p className="text-mono-sm text-text-primary">{detail.account.email}</p>
@@ -625,7 +676,10 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
                   size="sm"
                   variant="danger"
                   disabled={detail.activeSessions.length === 0}
-                  onClick={() => setConfirmRevokeTarget(detail.account)}
+                  onClick={() => {
+                    setConfirmError(null);
+                    setConfirmRevokeTarget(detail.account);
+                  }}
                 >
                   <SignOut size={14} />
                   <span>Revogar sessões</span>
@@ -670,7 +724,10 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
 
       <ConfirmDialog
         open={Boolean(confirmDisableTarget)}
-        onClose={() => setConfirmDisableTarget(null)}
+        onClose={() => {
+          setConfirmDisableTarget(null);
+          setConfirmError(null);
+        }}
         onConfirm={() => {
           if (confirmDisableTarget) {
             void updateAccountStatus(confirmDisableTarget, 'disabled');
@@ -683,12 +740,16 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
             : ''
         }
         confirmLabel="Desativar conta"
+        error={confirmError}
         busy={actionBusy}
       />
 
       <ConfirmDialog
         open={Boolean(confirmRevokeTarget)}
-        onClose={() => setConfirmRevokeTarget(null)}
+        onClose={() => {
+          setConfirmRevokeTarget(null);
+          setConfirmError(null);
+        }}
         onConfirm={() => {
           if (confirmRevokeTarget) {
             void handleRevokeSessions(confirmRevokeTarget);
@@ -701,16 +762,21 @@ export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsP
             : ''
         }
         confirmLabel="Revogar sessões"
+        error={confirmError}
         busy={actionBusy}
       />
 
       <ConfirmDialog
         open={confirmDemoteSave}
-        onClose={() => setConfirmDemoteSave(false)}
+        onClose={() => {
+          setConfirmDemoteSave(false);
+          setConfirmError(null);
+        }}
         onConfirm={() => void commitDetailEdit()}
         title="Remover perfil administrador"
         description="Rebaixar esta conta para Membro remove o acesso ao InovaDash. Continuar?"
         confirmLabel="Confirmar rebaixamento"
+        error={confirmError}
         busy={savingDetail}
       />
     </div>

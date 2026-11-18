@@ -37,6 +37,7 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
 
   const [issuedSecret, setIssuedSecret] = useState<IssuedSecretState | null>(null);
   const [confirmDeleteClient, setConfirmDeleteClient] = useState<OidcClientItem | null>(null);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const loadClients = useCallback(async () => {
@@ -113,6 +114,7 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
   };
 
   const handleDeleteClient = async (client: OidcClientItem) => {
+    setConfirmError(null);
     setDeleting(true);
     try {
       await apiFetch(`/api/v1/oidc-clients/${client.id}`, { method: 'DELETE' });
@@ -120,10 +122,7 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
       await loadClients();
       onShowToast({ text: 'Aplicação SSO removida.' });
     } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao remover aplicação.',
-        tone: 'error',
-      });
+      setConfirmError(err instanceof Error ? err.message : 'Erro ao remover aplicação.');
     } finally {
       setDeleting(false);
     }
@@ -196,7 +195,13 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
               </p>
             </div>
           </div>
-          <Button variant="primary" onClick={() => setCreateOpen(true)}>
+          <Button
+            variant="primary"
+            onClick={() => {
+              setCreateError(null);
+              setCreateOpen(true);
+            }}
+          >
             <Plus size={16} />
             <span>Nova aplicação SSO</span>
           </Button>
@@ -239,7 +244,10 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
                 <IconButton
                   label={`Remover ${client.name}`}
                   size="sm"
-                  onClick={() => setConfirmDeleteClient(client)}
+                  onClick={() => {
+                    setConfirmError(null);
+                    setConfirmDeleteClient(client);
+                  }}
                 >
                   <Trash size={16} className="text-danger-fg" />
                 </IconButton>
@@ -316,7 +324,10 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
 
       <ModalDialog
         open={createOpen}
-        onClose={() => setCreateOpen(false)}
+        onClose={() => {
+          setCreateOpen(false);
+          setCreateError(null);
+        }}
         title="Nova aplicação SSO (OIDC)"
       >
         <form onSubmit={(event) => void handleCreateClient(event)} className="space-y-4">
@@ -341,7 +352,14 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
             placeholder={cfCallback}
           />
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>
+            <Button
+              variant="ghost"
+              disabled={creating}
+              onClick={() => {
+                setCreateOpen(false);
+                setCreateError(null);
+              }}
+            >
               Cancelar
             </Button>
             <Button type="submit" variant="primary" disabled={creating}>
@@ -353,7 +371,10 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
 
       <ConfirmDialog
         open={Boolean(confirmDeleteClient)}
-        onClose={() => setConfirmDeleteClient(null)}
+        onClose={() => {
+          setConfirmDeleteClient(null);
+          setConfirmError(null);
+        }}
         onConfirm={() => {
           if (confirmDeleteClient) {
             void handleDeleteClient(confirmDeleteClient);
@@ -366,6 +387,7 @@ export function SsoClientsPanel({ teamDomain, onShowToast }: SsoClientsPanelProp
             : ''
         }
         confirmLabel="Remover aplicação"
+        error={confirmError}
         busy={deleting}
       />
     </div>
