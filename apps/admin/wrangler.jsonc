@@ -1,0 +1,36 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "inovadash",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-11-16",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+  },
+  "assets": {
+    "directory": "./dist/web",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "inovacode",
+      "database_id": "8e2a33e9-c27c-4f83-90ca-efa0e0037353",
+      "migrations_dir": "../../packages/db/drizzle/migrations",
+    },
+  ],
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "inovamail-storage",
+    },
+  ],
+  "vars": {
+    "APP_URL": "https://admin.inovacode.dev",
+    "ALLOWED_EMAIL_DOMAIN": "inovacode.dev",
+    "CF_TEAM_DOMAIN": "https://inovacode-dev.cloudflareaccess.com",
+  },
+}
