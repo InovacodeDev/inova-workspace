@@ -17,6 +17,7 @@ import {
   UserCircle,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
+import { SidebarPortal } from './AppShell';
 import { SecurityCredentialsPanel } from './SecurityAndAdminPanels';
 import { applyThemePreference, formatBytes } from './theme';
 import { Avatar, Button, SelectField, Switch, TextAreaField, TextField } from './UiPrimitives';
@@ -241,43 +242,15 @@ export function SettingsView({
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      <aside className="flex w-[248px] shrink-0 flex-col justify-between overflow-y-auto border-r border-border-subtle bg-bg-surface p-3">
-        <div className="space-y-4">
-          <div className="px-2.5 pt-1">
-            <h2 className="text-heading-sm text-text-primary">Configurações</h2>
-          </div>
+      <SidebarPortal>
+        <div className="flex flex-1 flex-col justify-between gap-4">
+          <div className="space-y-4">
+            <div className="px-1">
+              <h2 className="text-heading-sm text-text-primary">Configurações</h2>
+            </div>
 
-          <ul className="space-y-0.5">
-            {ACCOUNT_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <li key={item.id}>
-                  <button
-                    type="button"
-                    aria-current={active ? 'page' : undefined}
-                    onClick={() => setActiveTab(item.id)}
-                    className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
-                      active
-                        ? 'bg-bg-selected font-semibold text-primary-subtle-text'
-                        : 'font-medium text-text-primary hover:bg-bg-hover'
-                    }`}
-                  >
-                    <Icon
-                      size={20}
-                      weight={active ? 'fill' : 'regular'}
-                      className={active ? 'text-primary-fill' : 'text-text-secondary'}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="border-t border-border-subtle pt-3">
             <ul className="space-y-0.5">
-              {SYSTEM_ITEMS.map((item) => {
+              {ACCOUNT_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -303,18 +276,48 @@ export function SettingsView({
                 );
               })}
             </ul>
-          </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          className="flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] font-medium text-danger-fg hover:bg-danger-bg"
-        >
-          <SignOut size={20} />
-          <span>Sair</span>
-        </button>
-      </aside>
+            <div className="border-t border-border-subtle pt-3">
+              <ul className="space-y-0.5">
+                {SYSTEM_ITEMS.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        aria-current={active ? 'page' : undefined}
+                        onClick={() => setActiveTab(item.id)}
+                        className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
+                          active
+                            ? 'bg-bg-selected font-semibold text-primary-subtle-text'
+                            : 'font-medium text-text-primary hover:bg-bg-hover'
+                        }`}
+                      >
+                        <Icon
+                          size={20}
+                          weight={active ? 'fill' : 'regular'}
+                          className={active ? 'text-primary-fill' : 'text-text-secondary'}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleLogout()}
+            className="flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] font-medium text-danger-fg hover:bg-danger-bg"
+          >
+            <SignOut size={20} />
+            <span>Sair</span>
+          </button>
+        </div>
+      </SidebarPortal>
 
       <section className="flex-1 overflow-y-auto bg-bg-canvas p-8">
         <div className="mx-auto max-w-[780px] space-y-6">

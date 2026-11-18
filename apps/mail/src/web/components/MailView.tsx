@@ -27,6 +27,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { ApiError, apiFetch } from './api';
+import { SidebarPortal } from './AppShell';
 import { prepareSafeEmailDocument, renderPlainTextEmail } from './sanitize';
 import { formatBytes } from './theme';
 import {
@@ -776,170 +777,172 @@ export function MailView({
   );
 
   const sidebarNode = (
-    <aside className="flex w-[248px] shrink-0 flex-col justify-between border-r border-border-subtle bg-bg-surface p-3">
-      <div className="space-y-4 overflow-y-auto">
-        <Button variant="primary" className="w-full justify-center" onClick={openComposeNew}>
-          <PencilSimple size={18} />
-          <span>Escrever</span>
-        </Button>
-
-        <ul className="space-y-0.5">
-          {FOLDER_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = !activeLabelId && activeFolder === item.id;
-            const badge =
-              item.id === 'inbox'
-                ? counts.inboxUnread
-                : item.id === 'snoozed'
-                  ? counts.snoozed
-                  : item.id === 'drafts'
-                    ? counts.drafts
-                    : item.id === 'spam'
-                      ? counts.spam
-                      : 0;
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => {
-                    setActiveLabelId(null);
-                    setActiveFolder(item.id);
-                  }}
-                  className={`flex h-9 w-full cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-[14px] transition-colors ${
-                    isActive
-                      ? 'bg-bg-selected font-semibold text-primary-subtle-text'
-                      : 'font-medium text-text-primary hover:bg-bg-hover'
-                  }`}
-                >
-                  <span className="flex items-center gap-3 truncate">
-                    <Icon
-                      size={20}
-                      weight={isActive ? 'fill' : 'regular'}
-                      className={isActive ? 'text-primary-fill' : 'text-text-secondary'}
-                    />
-                    <span className="truncate">{item.label}</span>
-                  </span>
-                  {badge > 0 && (
-                    <span
-                      className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold ${
-                        item.id === 'inbox'
-                          ? 'bg-accent-fill text-accent-on'
-                          : 'text-text-secondary'
-                      }`}
-                    >
-                      {badge}
-                    </span>
-                  )}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div className="border-t border-border-subtle pt-3">
-          <div className="mb-1.5 flex items-center justify-between px-2.5">
-            <span className="text-overline text-text-tertiary">Marcadores</span>
-            <IconButton
-              label="Novo marcador"
-              size="sm"
-              onClick={() => setNewLabelOpen((prev) => !prev)}
-            >
-              <Plus size={14} />
-            </IconButton>
-          </div>
-
-          {newLabelOpen && (
-            <div className="mb-2 space-y-2 rounded-[10px] border border-border-default bg-bg-sunken p-2.5">
-              <TextField
-                value={newLabelName}
-                onChange={(event) => setNewLabelName(event.target.value)}
-                placeholder="Nome do marcador"
-              />
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex gap-1.5">
-                  {LABEL_TONES.map((tone) => (
-                    <button
-                      key={tone}
-                      type="button"
-                      aria-label={`Cor ${tone}`}
-                      onClick={() => setNewLabelTone(tone)}
-                      className={`h-4 w-4 cursor-pointer rounded-full border ${
-                        newLabelTone === tone ? 'ring-2 ring-focus-ring' : 'border-transparent'
-                      } ${
-                        tone === 'primary'
-                          ? 'bg-primary-fill'
-                          : tone === 'secondary'
-                            ? 'bg-secondary-fill'
-                            : tone === 'accent'
-                              ? 'bg-accent-fill'
-                              : tone === 'success'
-                                ? 'bg-success-fg'
-                                : tone === 'warning'
-                                  ? 'bg-warning-fg'
-                                  : 'bg-danger-fill'
-                      }`}
-                    />
-                  ))}
-                </div>
-                <Button size="sm" variant="primary" onClick={() => void handleCreateLabel()}>
-                  Criar
-                </Button>
-              </div>
-            </div>
-          )}
+    <SidebarPortal>
+      <div className="flex flex-1 flex-col justify-between gap-4">
+        <div className="space-y-4">
+          <Button variant="primary" className="w-full justify-center" onClick={openComposeNew}>
+            <PencilSimple size={18} />
+            <span>Escrever</span>
+          </Button>
 
           <ul className="space-y-0.5">
-            {labelsList.map((label) => {
-              const isActive = activeLabelId === label.id;
+            {FOLDER_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = !activeLabelId && activeFolder === item.id;
+              const badge =
+                item.id === 'inbox'
+                  ? counts.inboxUnread
+                  : item.id === 'snoozed'
+                    ? counts.snoozed
+                    : item.id === 'drafts'
+                      ? counts.drafts
+                      : item.id === 'spam'
+                        ? counts.spam
+                        : 0;
               return (
-                <li key={label.id} className="group flex items-center">
+                <li key={item.id}>
                   <button
                     type="button"
-                    onClick={() => setActiveLabelId(label.id)}
-                    className={`flex h-9 flex-1 cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-[14px] font-medium transition-colors ${
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveLabelId(null);
+                      setActiveFolder(item.id);
+                    }}
+                    className={`flex h-9 w-full cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-[14px] transition-colors ${
                       isActive
-                        ? 'bg-bg-selected text-primary-subtle-text'
-                        : 'text-text-primary hover:bg-bg-hover'
+                        ? 'bg-bg-selected font-semibold text-primary-subtle-text'
+                        : 'font-medium text-text-primary hover:bg-bg-hover'
                     }`}
                   >
-                    <LabelChip name={label.name} tone={label.tone} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Excluir ${label.name}`}
-                    onClick={() => void handleDeleteLabel(label.id)}
-                    className="hidden cursor-pointer rounded p-1 text-text-tertiary hover:text-danger-fg group-hover:inline-flex"
-                  >
-                    <X size={12} />
+                    <span className="flex items-center gap-3 truncate">
+                      <Icon
+                        size={20}
+                        weight={isActive ? 'fill' : 'regular'}
+                        className={isActive ? 'text-primary-fill' : 'text-text-secondary'}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </span>
+                    {badge > 0 && (
+                      <span
+                        className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[12px] font-semibold ${
+                          item.id === 'inbox'
+                            ? 'bg-accent-fill text-accent-on'
+                            : 'text-text-secondary'
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    )}
                   </button>
                 </li>
               );
             })}
           </ul>
-        </div>
-      </div>
 
-      <button
-        type="button"
-        onClick={onOpenStorageSettings}
-        className="mt-3 cursor-pointer rounded-[10px] border border-border-subtle bg-bg-sunken p-3 text-left hover:bg-bg-hover"
-      >
-        <div className="mb-1.5 flex items-center justify-between text-label-sm text-text-secondary">
-          <span>Armazenamento</span>
-          <span>{storagePercent}%</span>
+          <div className="border-t border-border-subtle pt-3">
+            <div className="mb-1.5 flex items-center justify-between px-2.5">
+              <span className="text-overline text-text-tertiary">Marcadores</span>
+              <IconButton
+                label="Novo marcador"
+                size="sm"
+                onClick={() => setNewLabelOpen((prev) => !prev)}
+              >
+                <Plus size={14} />
+              </IconButton>
+            </div>
+
+            {newLabelOpen && (
+              <div className="mb-2 space-y-2 rounded-[10px] border border-border-default bg-bg-sunken p-2.5">
+                <TextField
+                  value={newLabelName}
+                  onChange={(event) => setNewLabelName(event.target.value)}
+                  placeholder="Nome do marcador"
+                />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex gap-1.5">
+                    {LABEL_TONES.map((tone) => (
+                      <button
+                        key={tone}
+                        type="button"
+                        aria-label={`Cor ${tone}`}
+                        onClick={() => setNewLabelTone(tone)}
+                        className={`h-4 w-4 cursor-pointer rounded-full border ${
+                          newLabelTone === tone ? 'ring-2 ring-focus-ring' : 'border-transparent'
+                        } ${
+                          tone === 'primary'
+                            ? 'bg-primary-fill'
+                            : tone === 'secondary'
+                              ? 'bg-secondary-fill'
+                              : tone === 'accent'
+                                ? 'bg-accent-fill'
+                                : tone === 'success'
+                                  ? 'bg-success-fg'
+                                  : tone === 'warning'
+                                    ? 'bg-warning-fg'
+                                    : 'bg-danger-fill'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <Button size="sm" variant="primary" onClick={() => void handleCreateLabel()}>
+                    Criar
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <ul className="space-y-0.5">
+              {labelsList.map((label) => {
+                const isActive = activeLabelId === label.id;
+                return (
+                  <li key={label.id} className="group flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => setActiveLabelId(label.id)}
+                      className={`flex h-9 flex-1 cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-[14px] font-medium transition-colors ${
+                        isActive
+                          ? 'bg-bg-selected text-primary-subtle-text'
+                          : 'text-text-primary hover:bg-bg-hover'
+                      }`}
+                    >
+                      <LabelChip name={label.name} tone={label.tone} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Excluir ${label.name}`}
+                      onClick={() => void handleDeleteLabel(label.id)}
+                      className="hidden cursor-pointer rounded p-1 text-text-tertiary hover:text-danger-fg group-hover:inline-flex"
+                    >
+                      <X size={12} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </div>
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-border-subtle">
-          <div
-            className="h-full rounded-full bg-primary-fill"
-            style={{ width: `${Math.max(4, storagePercent)}%` }}
-          />
-        </div>
-        <p className="mt-1.5 text-[11px] text-text-tertiary">
-          {formatBytes(storage.usedBytes)} de {formatBytes(storage.quotaBytes)}
-        </p>
-      </button>
-    </aside>
+
+        <button
+          type="button"
+          onClick={onOpenStorageSettings}
+          className="mt-3 cursor-pointer rounded-[10px] border border-border-subtle bg-bg-sunken p-3 text-left hover:bg-bg-hover"
+        >
+          <div className="mb-1.5 flex items-center justify-between text-label-sm text-text-secondary">
+            <span>Armazenamento</span>
+            <span>{storagePercent}%</span>
+          </div>
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-border-subtle">
+            <div
+              className="h-full rounded-full bg-primary-fill"
+              style={{ width: `${Math.max(4, storagePercent)}%` }}
+            />
+          </div>
+          <p className="mt-1.5 text-[11px] text-text-tertiary">
+            {formatBytes(storage.usedBytes)} de {formatBytes(storage.quotaBytes)}
+          </p>
+        </button>
+      </div>
+    </SidebarPortal>
   );
 
   return (

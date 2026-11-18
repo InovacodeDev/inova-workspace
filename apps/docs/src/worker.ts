@@ -46,6 +46,15 @@ function createApp(options: AppOptions = {}) {
     });
   });
 
+  instance.post('/api/v1/auth/logout', (c) => {
+    return c.json({
+      ok: true,
+      logoutUrl: c.env.CF_TEAM_DOMAIN
+        ? `${c.env.CF_TEAM_DOMAIN.replace(/\/$/, '')}/cdn-cgi/access/logout`
+        : null,
+    });
+  });
+
   instance.route('/api/v1', createSpacesRoutes());
   instance.route('/api/v1', createPagesRoutes());
   instance.route('/api/v1', createCommentsRoutes());

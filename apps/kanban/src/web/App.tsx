@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ArrowSquareOut,
   ChartBar,
   FolderPlus,
   Gear,
@@ -24,6 +23,7 @@ import { GithubIntegrationView } from './components/GithubIntegrationView';
 import { IssueDetailModal } from './components/IssueDetailModal';
 import { IssueListView } from './components/IssueListView';
 import { MetricsView } from './components/MetricsView';
+import { ProfileMenu } from './components/ProfileMenu';
 import {
   CreateIssueModal,
   CreateProjectModal,
@@ -35,14 +35,7 @@ import {
   resolveEffectiveTheme,
   toggleQuickTheme,
 } from './components/theme';
-import {
-  Avatar,
-  Button,
-  IconButton,
-  LabelChip,
-  SelectField,
-  ToastBanner,
-} from './components/UiPrimitives';
+import { Button, IconButton, LabelChip, SelectField, ToastBanner } from './components/UiPrimitives';
 import type { ToastMessage } from './components/UiPrimitives';
 import type {
   IssueStatus,
@@ -317,47 +310,27 @@ export function App() {
           })}
         </nav>
       </div>
-
-      <div className="space-y-2 border-t border-border-subtle pt-4">
-        <p className="text-overline text-text-tertiary">InovaWorkspace</p>
-        <div className="flex flex-col gap-1.5 text-label-sm">
-          {me.enabledFeatures.includes('mail') && (
-            <a
-              href={me.ecosystemUrls.mail}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-            >
-              <span>InovaMail</span>
-              <ArrowSquareOut size={14} />
-            </a>
-          )}
-          {me.enabledFeatures.includes('docs') && (
-            <a
-              href={me.ecosystemUrls.docs}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-            >
-              <span>InovaAtlas</span>
-              <ArrowSquareOut size={14} />
-            </a>
-          )}
-          {me.user.role === 'admin' && me.enabledFeatures.includes('dash') && (
-            <a
-              href={me.ecosystemUrls.admin}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
-            >
-              <span>InovaAdmin</span>
-              <ArrowSquareOut size={14} />
-            </a>
-          )}
-        </div>
-      </div>
     </div>
   );
+
+  const handleOpenSettings = () => {
+    window.location.href = `${me.ecosystemUrls.mail}?section=settings`;
+  };
+
+  const handleLogout = async () => {
+    await fetch(`${me.ecosystemUrls.mail}/api/v1/public/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    }).catch(() => {});
+    const res = await apiFetch<{ ok: boolean; logoutUrl: string | null }>('/api/v1/auth/logout', {
+      method: 'POST',
+    });
+    if (res.logoutUrl && window.location.hostname !== 'localhost') {
+      window.location.href = res.logoutUrl;
+      return;
+    }
+    showToast({ text: 'Sessão encerrada.' });
+  };
 
   return (
     <div className="flex min-h-screen w-full bg-bg-canvas text-text-primary">
@@ -448,12 +421,13 @@ export function App() {
               userRole={me.user.role}
               enabledFeatures={me.enabledFeatures}
             />
-            <div className="flex items-center gap-2 rounded-[10px] border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
-              <Avatar name={me.user.name} size="sm" />
-              <span className="hidden truncate text-label-sm text-text-primary sm:inline">
-                {me.user.name}
-              </span>
-            </div>
+            <ProfileMenu
+              name={me.user.name}
+              email={me.user.email}
+              role={me.user.role}
+              onOpenSettings={handleOpenSettings}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
 

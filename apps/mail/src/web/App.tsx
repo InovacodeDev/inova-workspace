@@ -37,7 +37,14 @@ interface ToastState {
 export function App() {
   const [bootstrap, setBootstrap] = useState<WorkspaceBootstrap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<NavSection>('mail');
+  const [activeSection, setActiveSection] = useState<NavSection>(() => {
+    if (typeof window === 'undefined') return 'mail';
+    const param = new URLSearchParams(window.location.search).get('section');
+    if (param === 'calendar' || param === 'settings' || param === 'mail') {
+      return param;
+    }
+    return 'mail';
+  });
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance');
   const [unreadCount, setUnreadCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
@@ -201,6 +208,18 @@ export function App() {
     ? bootstrap.enabledFeatures.includes('calendar')
     : true;
 
+  const handleLogout = async () => {
+    await apiFetch('/api/v1/public/logout', { method: 'POST' }).catch(() => {});
+    const res = await apiFetch<{ ok: boolean; logoutUrl: string | null }>('/api/v1/auth/logout', {
+      method: 'POST',
+    });
+    if (res.logoutUrl && window.location.hostname !== 'localhost') {
+      window.location.href = res.logoutUrl;
+      return;
+    }
+    showToast({ text: 'Sessão encerrada.' });
+  };
+
   return (
     <>
       <AppShell
@@ -219,6 +238,7 @@ export function App() {
         unreadCount={unreadCount}
         themePreference={themePreference}
         onToggleTheme={handleToggleTheme}
+        onLogout={handleLogout}
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}
         onSelectSearchThread={(threadId) => {

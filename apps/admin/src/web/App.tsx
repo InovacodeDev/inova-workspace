@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ArrowSquareOut,
   ChartBar,
   ClipboardText,
   List,
@@ -22,6 +21,7 @@ import { AuditLogsPanel } from './components/AuditLogsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { FeaturesPanel } from './components/FeaturesPanel';
 import { OverviewPanel } from './components/OverviewPanel';
+import { ProfileMenu } from './components/ProfileMenu';
 import { SharedMailboxesPanel } from './components/SharedMailboxesPanel';
 import { SsoClientsPanel } from './components/SsoClientsPanel';
 import {
@@ -30,7 +30,7 @@ import {
   resolveEffectiveTheme,
   toggleQuickTheme,
 } from './components/theme';
-import { Avatar, Button, IconButton, LabelChip, ToastBanner } from './components/UiPrimitives';
+import { Button, IconButton, LabelChip, ToastBanner } from './components/UiPrimitives';
 import type { ToastMessage } from './components/UiPrimitives';
 import type {
   AdminMeResponse,
@@ -180,7 +180,27 @@ export function App() {
   }
 
   const currentNav = NAV_ITEMS.find((item) => item.id === activeSection) ?? NAV_ITEMS[0];
-  const workspaceUrl = me.localDev ? 'http://localhost:8788' : `https://mail.${me.domain}`;
+
+  const handleOpenSettings = () => {
+    const mailUrl = me.localDev ? 'http://localhost:8788' : `https://mail.${me.domain}`;
+    window.location.href = `${mailUrl}?section=settings`;
+  };
+
+  const handleLogout = async () => {
+    const mailUrl = me.localDev ? 'http://localhost:8788' : `https://mail.${me.domain}`;
+    await fetch(`${mailUrl}/api/v1/public/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    }).catch(() => {});
+    const res = await apiFetch<{ ok: boolean; logoutUrl: string | null }>('/api/v1/auth/logout', {
+      method: 'POST',
+    });
+    if (res.logoutUrl && window.location.hostname !== 'localhost') {
+      window.location.href = res.logoutUrl;
+      return;
+    }
+    showToast({ text: 'Sessão encerrada.' });
+  };
 
   const renderPanel = () => {
     switch (activeSection) {
@@ -244,19 +264,10 @@ export function App() {
         </nav>
       </div>
 
-      <div className="space-y-3 border-t border-border-subtle pt-4">
-        <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3 space-y-2">
+      <div className="space-y-2 border-t border-border-subtle pt-4">
+        <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3 space-y-1">
           <p className="text-overline text-text-tertiary">Domínio gerenciado</p>
           <p className="truncate text-mono-sm text-text-primary">{me.domain}</p>
-          <a
-            href={workspaceUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-label-sm text-text-link hover:underline"
-          >
-            <span>Abrir InovaMail</span>
-            <ArrowSquareOut size={14} />
-          </a>
         </div>
       </div>
     </div>
@@ -295,7 +306,6 @@ export function App() {
                 <h1 className="truncate text-heading-md text-text-primary">
                   {currentNav?.label ?? 'InovaAdmin'}
                 </h1>
-                {me.localDev && <LabelChip name="Desenvolvimento local" tone="warning" />}
               </div>
               <p className="hidden truncate text-body-sm text-text-secondary sm:block">
                 {currentNav?.description ?? ''}
@@ -303,7 +313,8 @@ export function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
+            {me.localDev && <LabelChip name="Local" tone="warning" />}
             <IconButton
               label={
                 effectiveTheme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro'
@@ -321,14 +332,14 @@ export function App() {
               enabledFeatures={me.enabledFeatures}
             />
 
-            <div className="flex items-center gap-2.5 rounded-[10px] border border-border-subtle bg-bg-sunken px-2.5 py-1.5">
-              <Avatar name={me.user.name} size="sm" />
-              <div className="hidden min-w-0 sm:block">
-                <p className="truncate text-label-sm text-text-primary">{me.user.name}</p>
-                <p className="truncate text-mono-sm text-text-tertiary">{me.user.email}</p>
-              </div>
-              <LabelChip name="Admin" tone="primary" />
-            </div>
+            <ProfileMenu
+              name={me.user.name}
+              email={me.user.email}
+              role={me.user.role}
+              showRoleBadge
+              onOpenSettings={handleOpenSettings}
+              onLogout={handleLogout}
+            />
           </div>
         </header>
 

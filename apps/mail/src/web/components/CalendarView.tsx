@@ -15,6 +15,7 @@ import {
   VideoCamera,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
+import { SidebarPortal } from './AppShell';
 import {
   Avatar,
   Button,
@@ -404,130 +405,132 @@ export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarVi
 
   return (
     <div className="flex h-full w-full overflow-hidden">
-      <aside className="flex w-[248px] shrink-0 flex-col gap-5 overflow-y-auto border-r border-border-subtle bg-bg-surface p-4">
-        <Button
-          variant="primary"
-          className="w-full justify-center"
-          onClick={() => openNewEventModal()}
-        >
-          <Plus size={18} weight="bold" />
-          <span>Novo evento</span>
-        </Button>
+      <SidebarPortal>
+        <div className="flex flex-col gap-5">
+          <Button
+            variant="primary"
+            className="w-full justify-center"
+            onClick={() => openNewEventModal()}
+          >
+            <Plus size={18} weight="bold" />
+            <span>Novo evento</span>
+          </Button>
 
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-label-md capitalize text-text-primary">
-              {anchorDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
-            </span>
-            <div className="flex items-center gap-0.5">
-              <IconButton
-                label="Mês anterior"
-                size="sm"
-                onClick={() =>
-                  setAnchorDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))
-                }
-              >
-                <CaretLeft size={14} />
-              </IconButton>
-              <IconButton
-                label="Próximo mês"
-                size="sm"
-                onClick={() =>
-                  setAnchorDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))
-                }
-              >
-                <CaretRight size={14} />
-              </IconButton>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-7 gap-y-1 text-center">
-            {weekdayHeaders.map((label, idx) => (
-              <span key={idx} className="text-[11px] font-medium text-text-tertiary">
-                {label}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-label-md capitalize text-text-primary">
+                {anchorDate.toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}
               </span>
-            ))}
-            {miniDays.map((day) => {
-              const inMonth = day.getMonth() === anchorDate.getMonth();
-              const isToday = isSameCalendarDay(day, now);
-              const isSelected = isSameCalendarDay(day, anchorDate);
-              const hasEvents = visibleEvents.some((ev) =>
-                isSameCalendarDay(new Date(ev.startsAt), day),
-              );
-              return (
-                <button
-                  key={day.toISOString()}
-                  type="button"
-                  onClick={() => setAnchorDate(day)}
-                  className={`relative mx-auto flex h-7 w-7 cursor-pointer flex-col items-center justify-center rounded-full text-[12px] transition-colors ${
-                    isToday
-                      ? 'bg-primary-fill font-semibold text-primary-on'
-                      : isSelected
-                        ? 'bg-primary-subtle font-semibold text-primary-subtle-text'
-                        : inMonth
-                          ? 'text-text-primary hover:bg-bg-hover'
-                          : 'text-text-tertiary hover:bg-bg-hover'
-                  }`}
+              <div className="flex items-center gap-0.5">
+                <IconButton
+                  label="Mês anterior"
+                  size="sm"
+                  onClick={() =>
+                    setAnchorDate((prev) => new Date(prev.getFullYear(), prev.getMonth() - 1, 1))
+                  }
                 >
-                  <span>{day.getDate()}</span>
-                  {hasEvents && !isToday && (
-                    <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-secondary-fill" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="border-t border-border-subtle pt-4">
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-overline text-text-tertiary">Meus calendários</p>
-            <IconButton
-              label="Novo calendário"
-              size="sm"
-              onClick={() => setNewCalOpen((prev) => !prev)}
-            >
-              <Plus size={14} />
-            </IconButton>
-          </div>
-
-          {newCalOpen && (
-            <div className="mb-3 space-y-2 rounded-[10px] border border-border-default bg-bg-sunken p-2.5">
-              <TextField
-                value={newCalName}
-                onChange={(event) => setNewCalName(event.target.value)}
-                placeholder="Nome do calendário"
-              />
-              <SelectField
-                value={newCalTone}
-                options={CALENDAR_TONE_OPTIONS}
-                onChange={setNewCalTone}
-              />
-              <div className="flex justify-end gap-1.5">
-                <Button size="sm" variant="ghost" onClick={() => setNewCalOpen(false)}>
-                  Cancelar
-                </Button>
-                <Button size="sm" variant="primary" onClick={() => void handleCreateCalendar()}>
-                  Criar
-                </Button>
+                  <CaretLeft size={14} />
+                </IconButton>
+                <IconButton
+                  label="Próximo mês"
+                  size="sm"
+                  onClick={() =>
+                    setAnchorDate((prev) => new Date(prev.getFullYear(), prev.getMonth() + 1, 1))
+                  }
+                >
+                  <CaretRight size={14} />
+                </IconButton>
               </div>
             </div>
-          )}
 
-          <ul className="space-y-1">
-            {calendarsList.map((cal) => (
-              <li key={cal.id} className="rounded-[10px] px-1.5 hover:bg-bg-hover">
-                <Checkbox
-                  checked={cal.visible}
-                  onChange={() => void handleToggleCalendar(cal)}
-                  label={cal.name}
-                  accentColor={cal.color}
+            <div className="grid grid-cols-7 gap-y-1 text-center">
+              {weekdayHeaders.map((label, idx) => (
+                <span key={idx} className="text-[11px] font-medium text-text-tertiary">
+                  {label}
+                </span>
+              ))}
+              {miniDays.map((day) => {
+                const inMonth = day.getMonth() === anchorDate.getMonth();
+                const isToday = isSameCalendarDay(day, now);
+                const isSelected = isSameCalendarDay(day, anchorDate);
+                const hasEvents = visibleEvents.some((ev) =>
+                  isSameCalendarDay(new Date(ev.startsAt), day),
+                );
+                return (
+                  <button
+                    key={day.toISOString()}
+                    type="button"
+                    onClick={() => setAnchorDate(day)}
+                    className={`relative mx-auto flex h-7 w-7 cursor-pointer flex-col items-center justify-center rounded-full text-[12px] transition-colors ${
+                      isToday
+                        ? 'bg-primary-fill font-semibold text-primary-on'
+                        : isSelected
+                          ? 'bg-primary-subtle font-semibold text-primary-subtle-text'
+                          : inMonth
+                            ? 'text-text-primary hover:bg-bg-hover'
+                            : 'text-text-tertiary hover:bg-bg-hover'
+                    }`}
+                  >
+                    <span>{day.getDate()}</span>
+                    {hasEvents && !isToday && (
+                      <span className="absolute bottom-0.5 h-1 w-1 rounded-full bg-secondary-fill" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="border-t border-border-subtle pt-4">
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-overline text-text-tertiary">Meus calendários</p>
+              <IconButton
+                label="Novo calendário"
+                size="sm"
+                onClick={() => setNewCalOpen((prev) => !prev)}
+              >
+                <Plus size={14} />
+              </IconButton>
+            </div>
+
+            {newCalOpen && (
+              <div className="mb-3 space-y-2 rounded-[10px] border border-border-default bg-bg-sunken p-2.5">
+                <TextField
+                  value={newCalName}
+                  onChange={(event) => setNewCalName(event.target.value)}
+                  placeholder="Nome do calendário"
                 />
-              </li>
-            ))}
-          </ul>
+                <SelectField
+                  value={newCalTone}
+                  options={CALENDAR_TONE_OPTIONS}
+                  onChange={setNewCalTone}
+                />
+                <div className="flex justify-end gap-1.5">
+                  <Button size="sm" variant="ghost" onClick={() => setNewCalOpen(false)}>
+                    Cancelar
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={() => void handleCreateCalendar()}>
+                    Criar
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <ul className="space-y-1">
+              {calendarsList.map((cal) => (
+                <li key={cal.id} className="rounded-[10px] px-1.5 hover:bg-bg-hover">
+                  <Checkbox
+                    checked={cal.visible}
+                    onChange={() => void handleToggleCalendar(cal)}
+                    label={cal.name}
+                    accentColor={cal.color}
+                  />
+                </li>
+              ))}
+            </ul>
+          </div>
         </div>
-      </aside>
+      </SidebarPortal>
 
       <section className="flex min-w-0 flex-1 flex-col bg-bg-canvas">
         <div className="flex h-14 shrink-0 items-center justify-between border-b border-border-subtle bg-bg-surface px-5">
