@@ -56,13 +56,19 @@ pnpm run build
 
 ## Provisionamento na Cloudflare
 
-Consulte também `docs/superpowers/plans/runbook-d1-inovacode.md` para criação do D1 `inovacode`, configuração do Cloudflare Zero Trust e deploy ordenado dos Workers.
+Consulte os guias abaixo para provisionamento, migrações e publicação:
+
+- `docs/superpowers/plans/runbook-d1-inovacode.md` — banco D1 `inovacode`, Cloudflare Zero Trust e deploy base.
+- `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
+- `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaKanban (`apps/kanban`).
 
 ```bash
-npx wrangler d1 create inovacode
-npx wrangler r2 bucket create inovamail-storage
-npx wrangler email routing enable inovacode.dev
-npx wrangler secret put CF_ACCESS_AUD --cwd apps/mail
-npx wrangler secret put CF_ACCESS_AUD --cwd apps/admin
+pnpm exec wrangler d1 create inovacode
+pnpm exec wrangler r2 bucket create inovamail-storage
+pnpm exec wrangler email routing enable inovacode.dev
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/mail
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/admin
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/docs
+pnpm exec wrangler secret put CF_ACCESS_AUD --cwd apps/kanban
 pnpm run deploy:all
 ```
