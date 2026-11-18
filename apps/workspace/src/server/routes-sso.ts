@@ -1,4 +1,4 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, ne } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
@@ -30,6 +30,7 @@ import {
   ssoSessions,
   users,
 } from '@inovamail/db';
+import type { AppDb } from '@inovamail/db';
 import { ensureProvisionedUser, getRequestAuditContext } from './provisioning.ts';
 import type { HonoAppContext, WorkerEnv } from './types.ts';
 
@@ -315,16 +316,26 @@ export function createSecurityRoutes() {
 
     const identity = c.get('identity');
     const user = await ensureProvisionedUser(c.env, identity);
+    if (user.status === 'disabled') {
+      return c.json({ error: 'Account disabled', code: 'account_disabled' }, 403);
+    }
+
     const passwordHash = await hashPassword(parsed.data.password);
     const db = createDb(c.env.DB);
-    await db
+    const nextStatus = user.status === 'pending' ? 'active' : user.status;
+    const updatedRows = await db
       .update(users)
       .set({
         passwordHash,
-        status: 'active',
+        status: nextStatus,
         activatedAt: user.activatedAt ?? new Date(),
       })
-      .where(eq(users.id, user.id));
+      .where(and(eq(users.id, user.id), ne(users.status, 'disabled')))
+      .returning({ id: users.id });
+
+    if (updatedRows.length === 0) {
+      return c.json({ error: 'Account disabled', code: 'account_disabled' }, 403);
+    }
 
     await recordAuditLog(db, {
       actorUserId: user.id,
@@ -333,7 +344,7 @@ export function createSecurityRoutes() {
       targetType: 'user',
       targetId: user.id,
       status: 'success',
-      metadata: { hadPreviousPassword: Boolean(user.passwordHash) },
+      metadata: { previousAuthConfigured: Boolean(user.passwordHash) },
       ...getRequestAuditContext(c.req.raw.headers),
     });
 
@@ -472,6 +483,20 @@ export function createPublicAuthRoutes() {
       return c.json({ error: 'Token de ativação inválido ou expirado.' }, 410);
     }
 
+    if (record.user.status === 'disabled') {
+      await recordAuditLog(db, {
+        actorUserId: record.user.id,
+        actorEmail: record.user.email,
+        action: 'account.activation.failed',
+        targetType: 'activation_token',
+        targetId: record.id,
+        status: 'failure',
+        metadata: { reason: 'account_disabled' },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
+      return c.json({ error: 'Account disabled' }, 403);
+    }
+
     return c.json({
       email: record.user.email,
       name: record.user.name,
@@ -495,8 +520,11 @@ export function createPublicAuthRoutes() {
         userId: activationTokens.userId,
         expiresAt: activationTokens.expiresAt,
         usedAt: activationTokens.usedAt,
+        userEmail: users.email,
+        userStatus: users.status,
       })
       .from(activationTokens)
+      .innerJoin(users, eq(activationTokens.userId, users.id))
       .where(eq(activationTokens.tokenHash, tokenHash))
       .get();
 
@@ -508,6 +536,7 @@ export function createPublicAuthRoutes() {
           : 'token_expired';
       await recordAuditLog(db, {
         actorUserId: record?.userId ?? null,
+        actorEmail: record?.userEmail ?? null,
         action: 'sso.activation.failed',
         targetType: 'activation_token',
         targetId: record?.id ?? null,
@@ -518,16 +547,45 @@ export function createPublicAuthRoutes() {
       return c.json({ error: 'Token de ativação inválido ou expirado.' }, 410);
     }
 
+    if (record.userStatus === 'disabled') {
+      await recordAuditLog(db, {
+        actorUserId: record.userId,
+        actorEmail: record.userEmail,
+        action: 'account.activation.failed',
+        targetType: 'activation_token',
+        targetId: record.id,
+        status: 'failure',
+        metadata: { reason: 'account_disabled' },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
+      return c.json({ error: 'Account disabled' }, 403);
+    }
+
     const now = new Date();
     const passwordHash = await hashPassword(parsed.data.password);
-    await db
+    const updatedUserRows = await db
       .update(users)
       .set({
         passwordHash,
         status: 'active',
         activatedAt: now,
       })
-      .where(eq(users.id, record.userId));
+      .where(and(eq(users.id, record.userId), ne(users.status, 'disabled')))
+      .returning({ id: users.id });
+
+    if (updatedUserRows.length === 0) {
+      await recordAuditLog(db, {
+        actorUserId: record.userId,
+        actorEmail: record.userEmail,
+        action: 'account.activation.failed',
+        targetType: 'activation_token',
+        targetId: record.id,
+        status: 'failure',
+        metadata: { reason: 'account_disabled' },
+        ...getRequestAuditContext(c.req.raw.headers),
+      });
+      return c.json({ error: 'Account disabled' }, 403);
+    }
 
     await db
       .update(activationTokens)
@@ -555,7 +613,7 @@ export function createPublicAuthRoutes() {
       targetType: 'user',
       targetId: record.userId,
       status: 'success',
-      metadata: { activationTokenId: record.id },
+      metadata: { activationRecordId: record.id },
       ...getRequestAuditContext(c.req.raw.headers),
     });
 
@@ -896,6 +954,29 @@ export function createPublicAuthRoutes() {
   return pub;
 }
 
+async function recordOidcTokenFailure(options: {
+  db: AppDb;
+  headers: Headers;
+  clientId: string | null;
+  reason: string;
+  actorUserId?: string | null;
+  actorEmail?: string | null;
+}) {
+  await recordAuditLog(options.db, {
+    actorUserId: options.actorUserId ?? null,
+    actorEmail: options.actorEmail ?? null,
+    action: 'oidc.token.failed',
+    targetType: 'oidc_client',
+    targetId: options.clientId,
+    status: 'failure',
+    metadata: {
+      reason: options.reason,
+      clientId: options.clientId,
+    },
+    ...getRequestAuditContext(options.headers),
+  });
+}
+
 export function createOidcProviderRoutes() {
   const oidc = new Hono<HonoAppContext>();
 
@@ -1013,14 +1094,26 @@ export function createOidcProviderRoutes() {
       }
     }
 
+    const db = createDb(c.env.DB);
     if (params.grant_type !== 'authorization_code' || !params.code || !clientId || !clientSecret) {
+      await recordOidcTokenFailure({
+        db,
+        headers: c.req.raw.headers,
+        clientId: clientId || null,
+        reason: 'invalid_request',
+      });
       return c.json({ error: 'invalid_request' }, 400);
     }
 
-    const db = createDb(c.env.DB);
     const client = await db.select().from(oidcClients).where(eq(oidcClients.id, clientId)).get();
     const secretHash = await sha256Hex(clientSecret);
     if (!client || client.clientSecretHash !== secretHash) {
+      await recordOidcTokenFailure({
+        db,
+        headers: c.req.raw.headers,
+        clientId,
+        reason: 'invalid_client',
+      });
       return c.json({ error: 'invalid_client' }, 401);
     }
 
@@ -1037,19 +1130,54 @@ export function createOidcProviderRoutes() {
       authCode.usedAt ||
       authCode.expiresAt.getTime() <= Date.now()
     ) {
+      const reason = !authCode
+        ? 'code_not_found'
+        : authCode.clientId !== client.id
+          ? 'client_mismatch'
+          : authCode.usedAt
+            ? 'code_already_used'
+            : 'code_expired';
+      await recordOidcTokenFailure({
+        db,
+        headers: c.req.raw.headers,
+        clientId: client.id,
+        reason,
+        actorUserId: authCode?.userId ?? null,
+      });
       return c.json({ error: 'invalid_grant' }, 400);
     }
 
     if (params.redirect_uri && params.redirect_uri !== authCode.redirectUri) {
+      await recordOidcTokenFailure({
+        db,
+        headers: c.req.raw.headers,
+        clientId: client.id,
+        reason: 'redirect_uri_mismatch',
+        actorUserId: authCode.userId,
+      });
       return c.json({ error: 'invalid_grant' }, 400);
     }
 
     if (authCode.codeChallenge) {
       if (!params.code_verifier || authCode.codeChallengeMethod !== 'S256') {
+        await recordOidcTokenFailure({
+          db,
+          headers: c.req.raw.headers,
+          clientId: client.id,
+          reason: 'pkce_verifier_missing',
+          actorUserId: authCode.userId,
+        });
         return c.json({ error: 'invalid_grant' }, 400);
       }
       const okPkce = await verifyPkceS256(params.code_verifier, authCode.codeChallenge);
       if (!okPkce) {
+        await recordOidcTokenFailure({
+          db,
+          headers: c.req.raw.headers,
+          clientId: client.id,
+          reason: 'pkce_verification_failed',
+          actorUserId: authCode.userId,
+        });
         return c.json({ error: 'invalid_grant' }, 400);
       }
     }
@@ -1061,6 +1189,14 @@ export function createOidcProviderRoutes() {
 
     const user = await db.select().from(users).where(eq(users.id, authCode.userId)).get();
     if (!user || user.status !== 'active') {
+      await recordOidcTokenFailure({
+        db,
+        headers: c.req.raw.headers,
+        clientId: client.id,
+        reason: !user ? 'user_not_found' : 'account_not_active',
+        actorUserId: user?.id ?? authCode.userId,
+        actorEmail: user?.email ?? null,
+      });
       return c.json({ error: 'invalid_grant' }, 400);
     }
 

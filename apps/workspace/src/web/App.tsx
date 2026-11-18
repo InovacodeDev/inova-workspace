@@ -267,6 +267,7 @@ export function App() {
             storage={bootstrap.storage}
             domain={bootstrap.domain}
             teamDomain={bootstrap.teamDomain}
+            localDev={bootstrap.localDev}
             onSaved={handleSettingsSaved}
             onStorageChanged={handleStorageChanged}
             onShowToast={showToast}

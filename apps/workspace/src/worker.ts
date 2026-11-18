@@ -1,6 +1,7 @@
 import { and, eq, lte } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { AccessAuthError, extractAccessToken, verifyAccessToken } from '@inovamail/auth';
+import type { AccessIdentity } from '@inovamail/auth';
 import {
   attachments,
   createDb,
@@ -8,12 +9,15 @@ import {
   mailboxMembers,
   mailboxes,
   messages,
+  recordAuditLog,
   threads,
   userSettings,
+  users,
 } from '@inovamail/db';
 import { buildRawEmailR2Key, parseRawEmail } from '@inovamail/mail';
 import {
   ensureProvisionedUser,
+  getRequestAuditContext,
   isLocalDevRequest,
   serializePublicUser,
 } from './server/provisioning.ts';
@@ -44,42 +48,69 @@ function createApp(options: AppOptions = {}) {
       return;
     }
 
+    let identity: AccessIdentity;
     if (isLocalDevRequest(c.env, c.req.url)) {
       const localEmail = (
         c.env.LOCAL_DEV_USER_EMAIL ?? `admin@${c.env.ALLOWED_EMAIL_DOMAIN}`
       ).toLowerCase();
-      c.set('identity', { email: localEmail, subject: 'local-dev' });
-      await next();
-      return;
-    }
-
-    const audience = c.env.CF_ACCESS_AUD;
-    if (!audience) {
-      return c.json({ error: 'CF_ACCESS_AUD is not configured' }, 500);
-    }
-
-    const token = extractAccessToken(c.req.raw.headers);
-    if (!token) {
-      return c.json({ error: 'Missing Cloudflare Access token' }, 401);
-    }
-
-    try {
-      const identity = await verifyAccessToken({
-        token,
-        teamDomain: c.env.CF_TEAM_DOMAIN,
-        audience,
-        allowedDomain: c.env.ALLOWED_EMAIL_DOMAIN,
-        jwks: options.jwks,
-      });
-      c.set('identity', identity);
-      await next();
-    } catch (error: unknown) {
-      if (error instanceof AccessAuthError) {
-        const status = error.code === 'domain_not_allowed' ? 403 : 401;
-        return c.json({ error: error.message, code: error.code }, status);
+      identity = { email: localEmail, subject: 'local-dev' };
+    } else {
+      const audience = c.env.CF_ACCESS_AUD;
+      if (!audience) {
+        return c.json({ error: 'CF_ACCESS_AUD is not configured' }, 500);
       }
-      throw error;
+
+      const token = extractAccessToken(c.req.raw.headers);
+      if (!token) {
+        return c.json({ error: 'Missing Cloudflare Access token' }, 401);
+      }
+
+      try {
+        identity = await verifyAccessToken({
+          token,
+          teamDomain: c.env.CF_TEAM_DOMAIN,
+          audience,
+          allowedDomain: c.env.ALLOWED_EMAIL_DOMAIN,
+          jwks: options.jwks,
+        });
+      } catch (error: unknown) {
+        if (error instanceof AccessAuthError) {
+          const status = error.code === 'domain_not_allowed' ? 403 : 401;
+          return c.json({ error: error.message, code: error.code }, status);
+        }
+        throw error;
+      }
     }
+
+    if (c.env.DB) {
+      const db = createDb(c.env.DB);
+      const normalizedEmail = identity.email.trim().toLowerCase();
+      const existingUser = await db
+        .select({ id: users.id, email: users.email, status: users.status })
+        .from(users)
+        .where(eq(users.email, normalizedEmail))
+        .get();
+      if (existingUser?.status === 'disabled') {
+        await recordAuditLog(db, {
+          actorUserId: existingUser.id,
+          actorEmail: existingUser.email,
+          action: 'workspace.auth.denied',
+          targetType: 'workspace_api',
+          targetId: c.req.path,
+          status: 'failure',
+          metadata: {
+            reason: 'account_disabled',
+            method: c.req.method,
+            path: c.req.path,
+          },
+          ...getRequestAuditContext(c.req.raw.headers),
+        });
+        return c.json({ error: 'Account disabled', code: 'account_disabled' }, 403);
+      }
+    }
+
+    c.set('identity', identity);
+    await next();
   });
 
   instance.get('/api/v1/me', async (c) => {

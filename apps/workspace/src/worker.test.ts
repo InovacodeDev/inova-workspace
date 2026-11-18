@@ -714,5 +714,485 @@ void describe('workspace worker routes', async () => {
     for (const secret of forbiddenSecrets) {
       assert.equal(allSerialized.includes(secret), false, `Audit logs leaked secret: ${secret}`);
     }
+
+    const activationCompleteLog = logs.find((row) => row.action === 'sso.activation.complete');
+    assert.ok(activationCompleteLog);
+    assert.equal(activationCompleteLog.metadata_json.includes('activationRecordId'), true);
+    assert.equal(activationCompleteLog.metadata_json.includes('[REDACTED]'), false);
+
+    const passwordUpdateLog = logs.find((row) => row.action === 'security.password.updated');
+    assert.ok(passwordUpdateLog);
+    assert.equal(passwordUpdateLog.metadata_json.includes('previousAuthConfigured'), true);
+    assert.equal(passwordUpdateLog.metadata_json.includes('[REDACTED]'), false);
+  });
+
+  await it('enforces disabled account blocking across workspace APIs, activation, and security routes', async () => {
+    const { d1, sqlite } = createMigratedSqliteD1();
+    const { testApp, token: adminToken } = await createAuthHarness('admin@inovacode.dev');
+    const env = createMockEnv({ CF_ACCESS_AUD: 'aud-test', DB: d1 });
+
+    const adminMeRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+    assert.equal(adminMeRes.status, 200);
+
+    const createRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/admin/users', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Blocked User',
+          email: 'blocked@inovacode.dev',
+          recoveryEmail: 'blocked.recovery@gmail.com',
+          role: 'admin',
+        }),
+      }),
+      env,
+    );
+    assert.equal(createRes.status, 201);
+    const createdBody = await createRes.json<{
+      user: { id: string };
+      token: string;
+    }>();
+
+    sqlite.prepare('UPDATE users SET status = ? WHERE id = ?').run('disabled', createdBody.user.id);
+
+    const { testApp: blockedApp, token: blockedToken } =
+      await createAuthHarness('blocked@inovacode.dev');
+
+    for (const path of ['/api/v1/me', '/api/v1/admin/users', '/api/v1/mail/threads']) {
+      const blockedRes = await blockedApp.fetch(
+        new Request(`https://mail.inovacode.dev${path}`, {
+          headers: { 'cf-access-jwt-assertion': blockedToken },
+        }),
+        env,
+      );
+      assert.equal(blockedRes.status, 403);
+      const blockedJson = await blockedRes.json<{ code: string }>();
+      assert.equal(blockedJson.code, 'account_disabled');
+    }
+
+    const blockedPasswordRes = await blockedApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/security/password', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': blockedToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'DisabledUserPassword123!' }),
+      }),
+      env,
+    );
+    assert.equal(blockedPasswordRes.status, 403);
+
+    const inspectDisabledRes = await testApp.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/public/activation/inspect?token=${encodeURIComponent(createdBody.token)}`,
+      ),
+      env,
+    );
+    assert.equal(inspectDisabledRes.status, 403);
+
+    const completeDisabledRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/public/activation/complete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          token: createdBody.token,
+          password: 'DisabledUserPassword123!',
+        }),
+      }),
+      env,
+    );
+    assert.equal(completeDisabledRes.status, 403);
+
+    const userRow = sqlite
+      .prepare('SELECT status, password_hash FROM users WHERE id = ?')
+      .get(createdBody.user.id) as { status: string; password_hash: string | null };
+    assert.equal(userRow.status, 'disabled');
+    assert.equal(userRow.password_hash, null);
+
+    const tokenRow = sqlite
+      .prepare('SELECT used_at FROM activation_tokens WHERE user_id = ?')
+      .get(createdBody.user.id) as { used_at: number | null };
+    assert.equal(tokenRow.used_at, null);
+
+    const activationFailedLogs = sqlite
+      .prepare(
+        "SELECT action, status, metadata_json FROM audit_logs WHERE action = 'account.activation.failed'",
+      )
+      .all() as Array<{ action: string; status: string; metadata_json: string }>;
+    assert.equal(activationFailedLogs.length, 2);
+    assert.match(activationFailedLogs[0]?.metadata_json ?? '', /account_disabled/);
+  });
+
+  await it('enforces last-admin guard, active admin status, and atomic user batch in workspace routes-admin', async () => {
+    const { d1, sqlite } = createMigratedSqliteD1();
+    const { testApp, token: adminToken } = await createAuthHarness('admin@inovacode.dev');
+    const env = createMockEnv({ CF_ACCESS_AUD: 'aud-test', DB: d1 });
+
+    const adminMeRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+    assert.equal(adminMeRes.status, 200);
+    const adminMe = await adminMeRes.json<{ user: { id: string } }>();
+
+    const demoteLastRes = await testApp.fetch(
+      new Request(`https://mail.inovacode.dev/api/v1/admin/users/${adminMe.user.id}`, {
+        method: 'PATCH',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ role: 'member' }),
+      }),
+      env,
+    );
+    assert.equal(demoteLastRes.status, 400);
+
+    const disableLastRes = await testApp.fetch(
+      new Request(`https://mail.inovacode.dev/api/v1/admin/users/${adminMe.user.id}`, {
+        method: 'PATCH',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ status: 'disabled' }),
+      }),
+      env,
+    );
+    assert.equal(disableLastRes.status, 400);
+
+    const createSecondAdminRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/admin/users', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Pending Admin',
+          email: 'pending-admin@inovacode.dev',
+          recoveryEmail: 'pending.admin@gmail.com',
+          role: 'admin',
+        }),
+      }),
+      env,
+    );
+    assert.equal(createSecondAdminRes.status, 201);
+    const secondAdmin = await createSecondAdminRes.json<{ user: { id: string } }>();
+
+    const { testApp: pendingApp, token: pendingToken } = await createAuthHarness(
+      'pending-admin@inovacode.dev',
+    );
+    const pendingAdminAccess = await pendingApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/admin/users', {
+        headers: { 'cf-access-jwt-assertion': pendingToken },
+      }),
+      env,
+    );
+    assert.equal(pendingAdminAccess.status, 403);
+
+    const promotePasswordRes = await pendingApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/security/password', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': pendingToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'PendingAdminPassword123!' }),
+      }),
+      env,
+    );
+    assert.equal(promotePasswordRes.status, 200);
+    const promotedRow = sqlite
+      .prepare('SELECT status FROM users WHERE id = ?')
+      .get(secondAdmin.user.id) as { status: string };
+    assert.equal(promotedRow.status, 'active');
+
+    const disableSecondRes = await testApp.fetch(
+      new Request(`https://mail.inovacode.dev/api/v1/admin/users/${secondAdmin.user.id}`, {
+        method: 'PATCH',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ status: 'disabled' }),
+      }),
+      env,
+    );
+    assert.equal(disableSecondRes.status, 200);
+
+    const regenDisabledRes = await testApp.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/admin/users/${secondAdmin.user.id}/regenerate-token`,
+        {
+          method: 'POST',
+          headers: { 'cf-access-jwt-assertion': adminToken },
+        },
+      ),
+      env,
+    );
+    assert.equal(regenDisabledRes.status, 400);
+
+    const remainingTokens = sqlite
+      .prepare(
+        'SELECT count(*) AS count FROM activation_tokens WHERE user_id = ? AND used_at IS NULL',
+      )
+      .get(secondAdmin.user.id) as { count: number };
+    assert.equal(remainingTokens.count, 0);
+
+    sqlite.exec(
+      "CREATE TRIGGER fail_activation_insert BEFORE INSERT ON activation_tokens BEGIN SELECT RAISE(ABORT, 'simulated batch failure'); END;",
+    );
+    const failedCreateRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/admin/users', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Rollback User',
+          email: 'rollback@inovacode.dev',
+          recoveryEmail: 'rollback@gmail.com',
+          role: 'member',
+        }),
+      }),
+      env,
+    );
+    assert.equal(failedCreateRes.status, 500);
+    const partialUser = sqlite
+      .prepare('SELECT id FROM users WHERE email = ?')
+      .get('rollback@inovacode.dev');
+    assert.equal(partialUser, undefined);
+  });
+
+  await it('records oidc.token.failed audit logs on /oauth/token errors without leaking secrets', async () => {
+    const { d1, sqlite } = createMigratedSqliteD1();
+    const { testApp, token: adminToken } = await createAuthHarness('admin@inovacode.dev');
+    const env = createMockEnv({ CF_ACCESS_AUD: 'aud-test', DB: d1 });
+
+    await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+
+    const createClientRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/admin/oidc-clients', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'AuditTestClient',
+          redirectUris: ['https://app.inovacode.dev/callback'],
+        }),
+      }),
+      env,
+    );
+    assert.equal(createClientRes.status, 201);
+    const clientBody = await createClientRes.json<{
+      client: { id: string };
+      clientSecret: string;
+    }>();
+
+    const invalidReqRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: clientBody.client.id,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(invalidReqRes.status, 400);
+
+    const badSecret = 'wrong-client-secret-should-never-log';
+    const invalidClientRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: 'fake-code-never-log',
+          client_id: clientBody.client.id,
+          client_secret: badSecret,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(invalidClientRes.status, 401);
+
+    const badAuthCode = 'unknown-auth-code-never-log';
+    const badVerifier = 'bad-code-verifier-never-log';
+    const invalidGrantRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: badAuthCode,
+          client_id: clientBody.client.id,
+          client_secret: clientBody.clientSecret,
+          code_verifier: badVerifier,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(invalidGrantRes.status, 400);
+
+    const setPassRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/security/password', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': adminToken,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ password: 'AdminSsoPassword123!' }),
+      }),
+      env,
+    );
+    assert.equal(setPassRes.status, 200);
+
+    const loginRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/public/login/password', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'admin@inovacode.dev',
+          password: 'AdminSsoPassword123!',
+        }),
+      }),
+      env,
+    );
+    assert.equal(loginRes.status, 200);
+    const ssoCookie = extractCookies(loginRes);
+
+    const verifier = 'valid-pkce-verifier-never-logged-1234567890';
+    const challenge = await createPkceChallenge(verifier);
+    const authUrl = new URL('https://mail.inovacode.dev/oauth/authorize');
+    authUrl.searchParams.set('response_type', 'code');
+    authUrl.searchParams.set('client_id', clientBody.client.id);
+    authUrl.searchParams.set('redirect_uri', 'https://app.inovacode.dev/callback');
+    authUrl.searchParams.set('code_challenge', challenge);
+    authUrl.searchParams.set('code_challenge_method', 'S256');
+    const authRes = await testApp.fetch(
+      new Request(authUrl.toString(), { headers: { cookie: ssoCookie } }),
+      env,
+    );
+    assert.equal(authRes.status, 302);
+    const validCode = new URL(authRes.headers.get('location') ?? '').searchParams.get('code') ?? '';
+    assert.ok(validCode.length > 0);
+
+    const mismatchRedirectRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: validCode,
+          client_id: clientBody.client.id,
+          client_secret: clientBody.clientSecret,
+          redirect_uri: 'https://evil.inovacode.dev/callback',
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(mismatchRedirectRes.status, 400);
+
+    const badPkceRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: validCode,
+          client_id: clientBody.client.id,
+          client_secret: clientBody.clientSecret,
+          redirect_uri: 'https://app.inovacode.dev/callback',
+          code_verifier: badVerifier,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(badPkceRes.status, 400);
+
+    const successExchangeRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: validCode,
+          client_id: clientBody.client.id,
+          client_secret: clientBody.clientSecret,
+          redirect_uri: 'https://app.inovacode.dev/callback',
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(successExchangeRes.status, 200);
+
+    const replayCodeRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'authorization_code',
+          code: validCode,
+          client_id: clientBody.client.id,
+          client_secret: clientBody.clientSecret,
+          redirect_uri: 'https://app.inovacode.dev/callback',
+          code_verifier: verifier,
+        }).toString(),
+      }),
+      env,
+    );
+    assert.equal(replayCodeRes.status, 400);
+
+    const failedTokenLogs = sqlite
+      .prepare("SELECT status, metadata_json FROM audit_logs WHERE action = 'oidc.token.failed'")
+      .all() as Array<{ status: string; metadata_json: string }>;
+    assert.equal(failedTokenLogs.length, 6);
+    assert.equal(
+      failedTokenLogs.every((row) => row.status === 'failure'),
+      true,
+    );
+
+    const serialized = JSON.stringify(failedTokenLogs);
+    assert.match(serialized, /invalid_request/);
+    assert.match(serialized, /invalid_client/);
+    assert.match(serialized, /code_not_found/);
+    assert.match(serialized, /redirect_uri_mismatch/);
+    assert.match(serialized, /pkce_verification_failed/);
+    assert.match(serialized, /code_already_used/);
+    for (const secret of [
+      clientBody.clientSecret,
+      badSecret,
+      badAuthCode,
+      badVerifier,
+      validCode,
+      verifier,
+      'fake-code-never-log',
+    ]) {
+      assert.equal(serialized.includes(secret), false);
+    }
   });
 });

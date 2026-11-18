@@ -139,7 +139,8 @@ export function App() {
   const effectiveTheme = resolveEffectiveTheme(themePreference);
 
   const handleToggleTheme = () => {
-    setThemePreference((prev) => toggleQuickTheme(prev));
+    const next = toggleQuickTheme(themePreference);
+    setThemePreference(next);
   };
 
   if (loadError) {

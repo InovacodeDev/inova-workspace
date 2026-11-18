@@ -1,17 +1,16 @@
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, isNull, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { generateOpaqueToken, sha256Hex } from '@inovamail/auth';
 import {
   activationTokens,
-  calendars,
+  buildAuditLogRecord,
   createDb,
-  mailboxMembers,
   mailboxes,
   oidcClients,
   passkeys,
   recordAuditLog,
-  userSettings,
+  ssoSessions,
   users,
 } from '@inovamail/db';
 import { ensureProvisionedUser, getRequestAuditContext } from './provisioning.ts';
@@ -40,8 +39,8 @@ export function createAdminRoutes() {
   admin.use('/admin/*', async (c, next) => {
     const identity = c.get('identity');
     const actor = await ensureProvisionedUser(c.env, identity);
-    if (actor.role !== 'admin') {
-      return c.json({ error: 'Permissão restrita a administradores.' }, 403);
+    if (actor.role !== 'admin' || actor.status !== 'active') {
+      return c.json({ error: 'Permissão restrita a administradores ativos.' }, 403);
     }
     await next();
   });
@@ -92,64 +91,26 @@ export function createAdminRoutes() {
     }
 
     const db = createDb(c.env.DB);
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.email, email))
-      .get();
-    if (existing) {
+    const [existingUser, existingMailbox] = await Promise.all([
+      db.select({ id: users.id }).from(users).where(eq(users.email, email)).get(),
+      db.select({ id: mailboxes.id }).from(mailboxes).where(eq(mailboxes.address, email)).get(),
+    ]);
+    if (existingUser || existingMailbox) {
       return c.json({ error: 'Já existe uma conta cadastrada com este e-mail.' }, 409);
     }
 
+    const actor = await ensureProvisionedUser(c.env, c.get('identity'));
     const userId = crypto.randomUUID();
     const mailboxId = crypto.randomUUID();
     const calendarId = crypto.randomUUID();
     const now = new Date();
+    const nowMs = now.getTime();
     const rawToken = generateOpaqueToken(24);
     const tokenHash = await sha256Hex(rawToken);
-    const expiresAt = new Date(Date.now() + 48 * 3600_000);
-
-    await db.insert(users).values({
-      id: userId,
-      email,
-      name: parsed.data.name.trim(),
-      recoveryEmail: parsed.data.recoveryEmail.trim().toLowerCase(),
-      role: parsed.data.role,
-      status: 'pending',
-      createdAt: now,
-    });
-    await db.insert(userSettings).values({ userId, updatedAt: now });
-    await db.insert(mailboxes).values({
-      id: mailboxId,
-      address: email,
-      displayName: parsed.data.name.trim(),
-      type: 'personal',
-      createdAt: now,
-    });
-    await db.insert(mailboxMembers).values({
-      id: crypto.randomUUID(),
-      mailboxId,
-      userId,
-      permission: 'owner',
-    });
-    await db.insert(calendars).values({
-      id: calendarId,
-      ownerId: userId,
-      name: 'Agenda principal',
-      tone: 'secondary',
-      color: '#0B5BDB',
-      visible: true,
-    });
-    await db.insert(activationTokens).values({
-      id: crypto.randomUUID(),
-      userId,
-      tokenHash,
-      expiresAt,
-      createdAt: now,
-    });
-
-    const actor = await ensureProvisionedUser(c.env, c.get('identity'));
-    await recordAuditLog(db, {
+    const expiresAt = new Date(nowMs + 48 * 3600_000);
+    const trimmedName = parsed.data.name.trim();
+    const recoveryEmail = parsed.data.recoveryEmail.trim().toLowerCase();
+    const auditRecord = buildAuditLogRecord({
       actorUserId: actor.id,
       actorEmail: actor.email,
       action: 'admin.user.created',
@@ -160,8 +121,54 @@ export function createAdminRoutes() {
         email,
         role: parsed.data.role,
       },
+      createdAt: now,
       ...getRequestAuditContext(c.req.raw.headers),
     });
+
+    await c.env.DB.batch([
+      c.env.DB.prepare(
+        'INSERT INTO users (id, email, name, recovery_email, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(userId, email, trimmedName, recoveryEmail, parsed.data.role, 'pending', nowMs),
+      c.env.DB.prepare('INSERT INTO user_settings (user_id, updated_at) VALUES (?, ?)').bind(
+        userId,
+        nowMs,
+      ),
+      c.env.DB.prepare(
+        'INSERT INTO mailboxes (id, address, display_name, type, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(mailboxId, email, trimmedName, 'personal', nowMs),
+      c.env.DB.prepare(
+        'INSERT INTO mailbox_members (id, mailbox_id, user_id, permission) VALUES (?, ?, ?, ?)',
+      ).bind(crypto.randomUUID(), mailboxId, userId, 'owner'),
+      c.env.DB.prepare(
+        'INSERT INTO calendars (id, owner_id, name, tone, color, visible, time_zone) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(
+        calendarId,
+        userId,
+        'Agenda principal',
+        'secondary',
+        '#0B5BDB',
+        1,
+        'America/Sao_Paulo',
+      ),
+      c.env.DB.prepare(
+        'INSERT INTO activation_tokens (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      ).bind(crypto.randomUUID(), userId, tokenHash, expiresAt.getTime(), nowMs),
+      c.env.DB.prepare(
+        'INSERT INTO audit_logs (id, actor_user_id, actor_email, action, target_type, target_id, status, metadata_json, ip_address, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(
+        auditRecord.id,
+        auditRecord.actorUserId,
+        auditRecord.actorEmail,
+        auditRecord.action,
+        auditRecord.targetType,
+        auditRecord.targetId,
+        auditRecord.status,
+        auditRecord.metadataJson,
+        auditRecord.ipAddress,
+        auditRecord.userAgent,
+        auditRecord.createdAt.getTime(),
+      ),
+    ]);
 
     const origin = new URL(c.req.url).origin;
     const activationUrl = `${origin}/activate?token=${encodeURIComponent(rawToken)}`;
@@ -171,8 +178,8 @@ export function createAdminRoutes() {
         user: {
           id: userId,
           email,
-          name: parsed.data.name.trim(),
-          recoveryEmail: parsed.data.recoveryEmail.trim().toLowerCase(),
+          name: trimmedName,
+          recoveryEmail,
           role: parsed.data.role,
           status: 'pending' as const,
           hasPassword: false,
@@ -194,6 +201,9 @@ export function createAdminRoutes() {
     const target = await db.select().from(users).where(eq(users.id, userId)).get();
     if (!target) {
       return c.json({ error: 'Conta não encontrada.' }, 404);
+    }
+    if (target.status === 'disabled') {
+      return c.json({ error: 'Conta desabilitada não pode gerar token de ativação.' }, 400);
     }
 
     await db.delete(activationTokens).where(eq(activationTokens.userId, userId));
@@ -245,13 +255,86 @@ export function createAdminRoutes() {
       return c.json({ error: 'Conta não encontrada.' }, 404);
     }
 
+    const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+    const nextRole = parsed.data.role ?? existing.role;
+    const nextStatus = parsed.data.status ?? existing.status;
+    const isActiveAdmin = existing.role === 'admin' && existing.status === 'active';
+    const losesActiveAdmin = isActiveAdmin && (nextRole !== 'admin' || nextStatus !== 'active');
+
+    if (losesActiveAdmin) {
+      const activeAdminsRow = await db
+        .select({ count: sql<number>`count(*)` })
+        .from(users)
+        .where(and(eq(users.role, 'admin'), eq(users.status, 'active')))
+        .get();
+      if (Number(activeAdminsRow?.count ?? 0) <= 1) {
+        await recordAuditLog(db, {
+          actorUserId: actor.id,
+          actorEmail: actor.email,
+          action: 'admin.user.updated',
+          targetType: 'user',
+          targetId: userId,
+          status: 'failure',
+          metadata: {
+            reason: 'last_active_admin_lockout',
+            targetEmail: existing.email,
+            requestedRole: parsed.data.role ?? null,
+            requestedStatus: parsed.data.status ?? null,
+          },
+          ...getRequestAuditContext(c.req.raw.headers),
+        });
+        return c.json({ error: 'Cannot demote or disable the last active administrator' }, 400);
+      }
+    }
+
     const updates: Partial<typeof users.$inferInsert> = {};
     if (parsed.data.status !== undefined) updates.status = parsed.data.status;
     if (parsed.data.role !== undefined) updates.role = parsed.data.role;
 
     if (Object.keys(updates).length > 0) {
-      await db.update(users).set(updates).where(eq(users.id, userId));
-      const actor = await ensureProvisionedUser(c.env, c.get('identity'));
+      const whereClause = losesActiveAdmin
+        ? and(
+            eq(users.id, userId),
+            sql`(SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active') > 1`,
+          )
+        : eq(users.id, userId);
+      const updatedRows = await db
+        .update(users)
+        .set(updates)
+        .where(whereClause)
+        .returning({ id: users.id });
+
+      if (updatedRows.length === 0) {
+        if (losesActiveAdmin) {
+          await recordAuditLog(db, {
+            actorUserId: actor.id,
+            actorEmail: actor.email,
+            action: 'admin.user.updated',
+            targetType: 'user',
+            targetId: userId,
+            status: 'failure',
+            metadata: {
+              reason: 'last_active_admin_lockout',
+              targetEmail: existing.email,
+              requestedRole: parsed.data.role ?? null,
+              requestedStatus: parsed.data.status ?? null,
+            },
+            ...getRequestAuditContext(c.req.raw.headers),
+          });
+          return c.json({ error: 'Cannot demote or disable the last active administrator' }, 400);
+        }
+        return c.json({ error: 'Conta não encontrada.' }, 404);
+      }
+
+      if (nextStatus === 'disabled') {
+        await Promise.all([
+          db
+            .delete(activationTokens)
+            .where(and(eq(activationTokens.userId, userId), isNull(activationTokens.usedAt))),
+          db.delete(ssoSessions).where(eq(ssoSessions.userId, userId)),
+        ]);
+      }
+
       await recordAuditLog(db, {
         actorUserId: actor.id,
         actorEmail: actor.email,

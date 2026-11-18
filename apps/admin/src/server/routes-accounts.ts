@@ -296,17 +296,86 @@ export function createAccountsRoutes() {
     }
 
     const updates: Partial<typeof users.$inferInsert> = {};
-    if (parsed.data.name !== undefined) updates.name = parsed.data.name;
+    const setClauses: string[] = [];
+    const setParams: Array<string | null> = [];
+    if (parsed.data.name !== undefined) {
+      updates.name = parsed.data.name;
+      setClauses.push('name = ?');
+      setParams.push(parsed.data.name);
+    }
     if (parsed.data.recoveryEmail !== undefined) {
-      updates.recoveryEmail = parsed.data.recoveryEmail
+      const normalizedRecovery = parsed.data.recoveryEmail
         ? parsed.data.recoveryEmail.toLowerCase()
         : null;
+      updates.recoveryEmail = normalizedRecovery;
+      setClauses.push('recovery_email = ?');
+      setParams.push(normalizedRecovery);
     }
-    if (parsed.data.role !== undefined) updates.role = parsed.data.role;
-    if (parsed.data.status !== undefined) updates.status = parsed.data.status;
+    if (parsed.data.role !== undefined) {
+      updates.role = parsed.data.role;
+      setClauses.push('role = ?');
+      setParams.push(parsed.data.role);
+    }
+    if (parsed.data.status !== undefined) {
+      updates.status = parsed.data.status;
+      setClauses.push('status = ?');
+      setParams.push(parsed.data.status);
+    }
 
     if (Object.keys(updates).length > 0) {
-      await db.update(users).set(updates).where(eq(users.id, userId));
+      let updatedCount = 0;
+
+      if (nextStatus === 'disabled') {
+        const guardClause = losesActiveAdmin
+          ? " AND (SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active') > 1"
+          : '';
+        const updateSql = `UPDATE users SET ${setClauses.join(', ')} WHERE id = ?${guardClause} RETURNING id`;
+        const batchResults = await c.env.DB.batch([
+          c.env.DB.prepare(updateSql).bind(...setParams, userId),
+          c.env.DB.prepare(
+            "DELETE FROM activation_tokens WHERE user_id = ? AND used_at IS NULL AND EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'disabled')",
+          ).bind(userId, userId),
+          c.env.DB.prepare(
+            "DELETE FROM sso_sessions WHERE user_id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND status = 'disabled')",
+          ).bind(userId, userId),
+        ]);
+        updatedCount = batchResults[0]?.results?.length ?? 0;
+      } else {
+        const whereClause = losesActiveAdmin
+          ? and(
+              eq(users.id, userId),
+              sql`(SELECT count(*) FROM users WHERE role = 'admin' AND status = 'active') > 1`,
+            )
+          : eq(users.id, userId);
+        const updatedRows = await db
+          .update(users)
+          .set(updates)
+          .where(whereClause)
+          .returning({ id: users.id });
+        updatedCount = updatedRows.length;
+      }
+
+      if (updatedCount === 0) {
+        if (losesActiveAdmin) {
+          await recordAuditLog(db, {
+            actorUserId: adminUser.id,
+            actorEmail: adminUser.email,
+            action: 'account.update',
+            targetType: 'user',
+            targetId: userId,
+            status: 'failure',
+            metadata: {
+              reason: 'last_active_admin_lockout',
+              selfAction: existing.id === adminUser.id,
+              requestedRole: parsed.data.role ?? null,
+              requestedStatus: parsed.data.status ?? null,
+            },
+            ...getRequestAuditContext(c.req.raw.headers),
+          });
+          return c.json({ error: 'Cannot demote or disable the last active administrator' }, 400);
+        }
+        return c.json({ error: 'Conta não encontrada.' }, 404);
+      }
     }
 
     const updated = await db.select().from(users).where(eq(users.id, userId)).get();
@@ -338,6 +407,9 @@ export function createAccountsRoutes() {
     const target = await db.select().from(users).where(eq(users.id, userId)).get();
     if (!target) {
       return c.json({ error: 'Conta não encontrada.' }, 404);
+    }
+    if (target.status === 'disabled') {
+      return c.json({ error: 'Conta desabilitada não pode gerar token de ativação.' }, 400);
     }
 
     await db.delete(activationTokens).where(eq(activationTokens.userId, userId));

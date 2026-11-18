@@ -1079,4 +1079,138 @@ void describe('inovadash admin worker routes', async () => {
     const rolledBack = sqlite.prepare('SELECT id FROM mailboxes WHERE id = ?').get('mb-rollback');
     assert.equal(rolledBack, undefined);
   });
+
+  await it('rejects regenerate-token for disabled user, revokes tokens/sessions on disable, and enforces atomic last-admin SQL guard', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    seedUser({
+      sqlite,
+      id: 'admin-1',
+      email: 'admin@inovacode.dev',
+      name: 'Admin 1',
+      role: 'admin',
+      status: 'active',
+    });
+    seedUser({
+      sqlite,
+      id: 'admin-2',
+      email: 'admin2@inovacode.dev',
+      name: 'Admin 2',
+      role: 'admin',
+      status: 'active',
+    });
+    seedUser({
+      sqlite,
+      id: 'member-pending',
+      email: 'pending@inovacode.dev',
+      name: 'Pending Member',
+      role: 'member',
+      status: 'pending',
+    });
+
+    const now = Date.now();
+    sqlite
+      .prepare(
+        'INSERT INTO activation_tokens (id, user_id, token_hash, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('tok-unused', 'member-pending', 'hash-unused', now + 3600_000, null, now);
+    sqlite
+      .prepare(
+        'INSERT INTO activation_tokens (id, user_id, token_hash, expires_at, used_at, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('tok-used', 'member-pending', 'hash-used', now + 3600_000, now - 1000, now - 2000);
+    sqlite
+      .prepare(
+        'INSERT INTO sso_sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('sess-member', 'member-pending', 'sess-hash-member', now + 3600_000, now);
+    sqlite
+      .prepare(
+        'INSERT INTO sso_sessions (id, user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run('sess-admin-1', 'admin-1', 'sess-hash-admin-1', now + 3600_000, now);
+
+    const { testApp, signToken } = await createJwtTestHarness();
+    const token = await signToken('admin@inovacode.dev');
+    const authHeaders = {
+      'cf-access-jwt-assertion': token,
+      'content-type': 'application/json',
+      'x-forwarded-for': '   ',
+    };
+
+    const disableMemberRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/accounts/member-pending', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'disabled' }),
+      }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(disableMemberRes.status, 200);
+
+    const memberUnusedTokens = sqlite
+      .prepare('SELECT id FROM activation_tokens WHERE user_id = ? AND used_at IS NULL')
+      .all('member-pending');
+    assert.equal(memberUnusedTokens.length, 0);
+
+    const memberUsedTokens = sqlite
+      .prepare('SELECT id FROM activation_tokens WHERE user_id = ? AND used_at IS NOT NULL')
+      .all('member-pending');
+    assert.equal(memberUsedTokens.length, 1);
+
+    const memberSessions = sqlite
+      .prepare('SELECT id FROM sso_sessions WHERE user_id = ?')
+      .all('member-pending');
+    assert.equal(memberSessions.length, 0);
+
+    const regenDisabledRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/accounts/member-pending/regenerate-token', {
+        method: 'POST',
+        headers: authHeaders,
+      }),
+      createMockEnv(d1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(regenDisabledRes.status, 400);
+
+    const latestAuditIp = sqlite
+      .prepare('SELECT ip_address FROM audit_logs ORDER BY created_at DESC LIMIT 1')
+      .get() as { ip_address: string | null };
+    assert.equal(latestAuditIp.ip_address, null);
+
+    let raceInjected = false;
+    const raceD1: D1Database = {
+      prepare: (query: string) => d1.prepare(query),
+      exec: (query: string) => d1.exec(query),
+      withSession: () => d1.withSession(),
+      dump: () => d1.dump(),
+      batch<T = unknown>(statements: D1PreparedStatement[]) {
+        if (!raceInjected) {
+          raceInjected = true;
+          sqlite.prepare('UPDATE users SET status = ? WHERE id = ?').run('disabled', 'admin-2');
+        }
+        return d1.batch<T>(statements);
+      },
+    };
+
+    const raceDisableRes = await testApp.fetch(
+      new Request('https://admin.inovacode.dev/api/v1/accounts/admin-1', {
+        method: 'PATCH',
+        headers: authHeaders,
+        body: JSON.stringify({ status: 'disabled' }),
+      }),
+      createMockEnv(raceD1, { CF_ACCESS_AUD: 'admin-aud-test' }),
+    );
+    assert.equal(raceDisableRes.status, 400);
+    const raceBody = await raceDisableRes.json<{ error: string }>();
+    assert.equal(raceBody.error, 'Cannot demote or disable the last active administrator');
+
+    const admin1Row = sqlite.prepare('SELECT status FROM users WHERE id = ?').get('admin-1') as {
+      status: string;
+    };
+    assert.equal(admin1Row.status, 'active');
+
+    const admin1Sessions = sqlite
+      .prepare('SELECT id FROM sso_sessions WHERE user_id = ?')
+      .all('admin-1');
+    assert.equal(admin1Sessions.length, 1);
+  });
 });

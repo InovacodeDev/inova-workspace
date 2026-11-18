@@ -21,8 +21,8 @@ export function getRequestAuditContext(headers: Headers): {
   ipAddress: string | null;
   userAgent: string | null;
 } {
-  const cfIp = headers.get('cf-connecting-ip');
-  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+  const cfIp = headers.get('cf-connecting-ip')?.trim() || null;
+  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
   return {
     ipAddress: cfIp ?? forwarded,
     userAgent: headers.get('user-agent'),
@@ -51,6 +51,9 @@ export async function ensureProvisionedUser(env: WorkerEnv, identity: AccessIden
   const normalizedEmail = identity.email.trim().toLowerCase();
   const existing = await db.select().from(users).where(eq(users.email, normalizedEmail)).get();
   if (existing) {
+    if (existing.status === 'disabled') {
+      return existing;
+    }
     const existingSettings = await db
       .select()
       .from(userSettings)

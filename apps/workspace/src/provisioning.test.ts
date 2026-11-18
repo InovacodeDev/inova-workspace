@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { createDb, userAppAccess, users } from '@inovamail/db';
-import { ensureProvisionedUser } from './server/provisioning.ts';
+import { ensureProvisionedUser, getRequestAuditContext } from './server/provisioning.ts';
 import type { WorkerEnv } from './server/types.ts';
 
 function toSqlInput(value: unknown): SQLInputValue {
@@ -278,5 +278,26 @@ void describe('ensureProvisionedUser', async () => {
 
     const roles = [first.role, second.role].sort();
     assert.deepEqual(roles, ['admin', 'member']);
+  });
+
+  await it('never reactivates a disabled user and normalizes empty x-forwarded-for', async () => {
+    const { d1 } = createMigratedSqliteD1();
+    const env = createTestEnv(d1);
+    const created = await ensureProvisionedUser(env, {
+      email: 'disabled@inovacode.dev',
+      subject: 'sub-disabled',
+    });
+
+    const db = createDb(d1);
+    await db.update(users).set({ status: 'disabled' }).where(eq(users.id, created.id));
+
+    const reloaded = await ensureProvisionedUser(env, {
+      email: 'disabled@inovacode.dev',
+      subject: 'sub-disabled',
+    });
+    assert.equal(reloaded.status, 'disabled');
+
+    const emptyCtx = getRequestAuditContext(new Headers({ 'x-forwarded-for': '   ' }));
+    assert.equal(emptyCtx.ipAddress, null);
   });
 });

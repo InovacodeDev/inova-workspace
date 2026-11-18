@@ -50,6 +50,7 @@ interface SettingsViewProps {
   storage: StorageSummary;
   domain: string;
   teamDomain: string;
+  localDev?: boolean;
   onSaved: (options: { user: WorkspaceUser; settings: UserSettingsData }) => void;
   onStorageChanged: (storage: StorageSummary) => void;
   onShowToast: (options: { text: string }) => void;
@@ -120,6 +121,7 @@ export function SettingsView({
   storage,
   domain,
   teamDomain,
+  localDev = false,
   onSaved,
   onStorageChanged,
   onShowToast,
@@ -785,12 +787,16 @@ export function SettingsView({
                   </p>
                 </div>
                 <a
-                  href={`https://admin.${domain}`}
+                  href={localDev ? 'http://localhost:8789' : `https://admin.${domain}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-primary-fill px-4 text-label-md text-primary-on shadow-e1 transition-colors hover:bg-primary-hover"
                 >
-                  <span>{`Abrir InovaDash (admin.${domain})`}</span>
+                  <span>
+                    {localDev
+                      ? 'Abrir InovaDash (localhost:8789)'
+                      : `Abrir InovaDash (admin.${domain})`}
+                  </span>
                   <ArrowSquareOut size={16} />
                 </a>
               </div>

@@ -21,8 +21,8 @@ export function getRequestAuditContext(headers: Headers): {
   ipAddress: string | null;
   userAgent: string | null;
 } {
-  const cfIp = headers.get('cf-connecting-ip');
-  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null;
+  const cfIp = headers.get('cf-connecting-ip')?.trim() || null;
+  const forwarded = headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null;
   return {
     ipAddress: cfIp ?? forwarded,
     userAgent: headers.get('user-agent'),
