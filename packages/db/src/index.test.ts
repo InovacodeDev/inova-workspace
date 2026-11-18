@@ -334,17 +334,18 @@ void describe('feature flag helpers', async () => {
     });
   });
 
-  await it('includes consolidated migrations 0000 through 0003 with idempotent app_features seeds', () => {
+  await it('includes consolidated migrations 0000 through 0004 with idempotent app_features seeds', () => {
     const migrationsDir = join(import.meta.dirname, '..', 'drizzle', 'migrations');
     const sqlFiles = readdirSync(migrationsDir)
       .filter((name) => name.endsWith('.sql'))
       .sort();
 
-    assert.equal(sqlFiles.length, 4);
+    assert.equal(sqlFiles.length, 5);
     assert.ok(sqlFiles[0]?.startsWith('0000_'));
     assert.ok(sqlFiles[1]?.startsWith('0001_'));
     assert.ok(sqlFiles[2]?.startsWith('0002_'));
     assert.ok(sqlFiles[3]?.startsWith('0003_'));
+    assert.ok(sqlFiles[4]?.startsWith('0004_'));
 
     const migration0003 = readFileSync(join(migrationsDir, sqlFiles[3] ?? ''), 'utf8');
     assert.match(migration0003, /CREATE TABLE `audit_logs`/);
@@ -354,5 +355,12 @@ void describe('feature flag helpers', async () => {
     for (const key of ['mail', 'calendar', 'drive', 'sso', 'dash']) {
       assert.ok(migration0003.includes(`'${key}'`));
     }
+
+    const migration0004 = readFileSync(join(migrationsDir, sqlFiles[4] ?? ''), 'utf8');
+    assert.match(migration0004, /CREATE TABLE `doc_spaces`/);
+    assert.match(migration0004, /CREATE TABLE `doc_pages`/);
+    assert.match(migration0004, /CREATE TABLE `doc_page_revisions`/);
+    assert.match(migration0004, /INSERT OR IGNORE INTO `app_features`/);
+    assert.ok(migration0004.includes(`'docs'`));
   });
 });

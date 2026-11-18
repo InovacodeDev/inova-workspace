@@ -1,0 +1,634 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type {
+  ButtonHTMLAttributes,
+  CSSProperties,
+  InputHTMLAttributes,
+  ReactNode,
+  TextareaHTMLAttributes,
+} from 'react';
+import { CaretDown, Check, CheckCircle, Warning, X } from '@phosphor-icons/react';
+import { getInitials } from './theme';
+import type { ToneKind } from './types';
+
+interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: 'primary' | 'secondary' | 'tonal' | 'ghost' | 'danger';
+  size?: 'sm' | 'md' | 'lg';
+  children: ReactNode;
+}
+
+export function Button({
+  variant = 'secondary',
+  size = 'md',
+  className = '',
+  type = 'button',
+  children,
+  ...rest
+}: ButtonProps) {
+  const sizeClass =
+    size === 'sm'
+      ? 'h-8 px-3 text-[13px] rounded-[10px]'
+      : size === 'lg'
+        ? 'h-12 px-5 text-[15px] rounded-[10px]'
+        : 'h-10 px-4 text-[14px] rounded-[10px]';
+
+  const variantClass =
+    variant === 'primary'
+      ? 'bg-primary-fill text-primary-on hover:bg-primary-hover font-medium border border-transparent'
+      : variant === 'tonal'
+        ? 'bg-primary-subtle text-primary-subtle-text hover:bg-bg-selected font-medium border border-transparent'
+        : variant === 'ghost'
+          ? 'bg-transparent text-text-secondary hover:bg-bg-hover hover:text-text-primary font-medium border border-transparent'
+          : variant === 'danger'
+            ? 'bg-danger-fill text-primary-on hover:opacity-90 font-medium border border-transparent'
+            : 'bg-bg-surface text-text-primary border border-border-default hover:bg-bg-hover font-medium';
+
+  return (
+    <button
+      type={type}
+      className={`inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed ${sizeClass} ${variantClass} ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  label: string;
+  active?: boolean;
+  size?: 'sm' | 'md';
+  children: ReactNode;
+}
+
+export function IconButton({
+  label,
+  active = false,
+  size = 'md',
+  className = '',
+  type = 'button',
+  children,
+  ...rest
+}: IconButtonProps) {
+  const sizeClass = size === 'sm' ? 'h-8 w-8 rounded-[10px]' : 'h-10 w-10 rounded-[10px]';
+  const activeClass = active
+    ? 'bg-primary-subtle text-primary-subtle-text'
+    : 'text-text-secondary hover:bg-bg-hover hover:text-text-primary';
+
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={`inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors duration-150 disabled:opacity-40 disabled:cursor-not-allowed ${sizeClass} ${activeClass} ${className}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'size'> {
+  label?: string;
+  leadingIcon?: ReactNode;
+  error?: string | null;
+  helperText?: string;
+}
+
+export function TextField({
+  label,
+  leadingIcon,
+  error,
+  helperText,
+  id,
+  className = '',
+  ...rest
+}: TextFieldProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+
+  return (
+    <div className="flex w-full flex-col gap-1.5">
+      {label && (
+        <label htmlFor={fieldId} className="text-label-md text-text-primary">
+          {label}
+        </label>
+      )}
+      <div
+        className={`flex h-10 items-center gap-2.5 rounded-[10px] border bg-bg-surface px-3 transition-shadow ${
+          error
+            ? 'border-danger-fg focus-within:ring-3 focus-within:ring-danger-bg'
+            : 'border-border-strong focus-within:border-primary-fill focus-within:ring-3 focus-within:ring-primary-subtle'
+        }`}
+      >
+        {leadingIcon && <span className="flex shrink-0 text-text-secondary">{leadingIcon}</span>}
+        <input
+          id={fieldId}
+          aria-invalid={Boolean(error)}
+          className={`min-w-0 flex-1 border-0 bg-transparent p-0 text-body-md text-text-primary placeholder:text-text-tertiary focus:outline-none ${className}`}
+          {...rest}
+        />
+      </div>
+      {error && (
+        <span className="inline-flex items-center gap-1.5 text-body-sm text-danger-fg">
+          <Warning size={15} weight="bold" className="shrink-0" />
+          <span>{error}</span>
+        </span>
+      )}
+      {!error && helperText && (
+        <span className="text-body-sm text-text-secondary">{helperText}</span>
+      )}
+    </div>
+  );
+}
+
+interface TextAreaFieldProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
+  label?: string;
+  error?: string | null;
+}
+
+export function TextAreaField({ label, error, id, className = '', ...rest }: TextAreaFieldProps) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+
+  return (
+    <div className="flex w-full flex-col gap-1.5">
+      {label && (
+        <label htmlFor={fieldId} className="text-label-md text-text-primary">
+          {label}
+        </label>
+      )}
+      <textarea
+        id={fieldId}
+        aria-invalid={Boolean(error)}
+        className={`w-full rounded-[10px] border bg-bg-surface p-3 text-body-md text-text-primary placeholder:text-text-tertiary focus:outline-none ${
+          error
+            ? 'border-danger-fg focus:ring-3 focus:ring-danger-bg'
+            : 'border-border-strong focus:border-primary-fill focus:ring-3 focus:ring-primary-subtle'
+        } ${className}`}
+        {...rest}
+      />
+      {error && (
+        <span className="inline-flex items-center gap-1.5 text-body-sm text-danger-fg">
+          <Warning size={15} weight="bold" className="shrink-0" />
+          <span>{error}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+export interface SelectOption<T extends string> {
+  value: T;
+  label: string;
+  colorDot?: string;
+}
+
+interface SelectFieldProps<T extends string> {
+  label?: string;
+  value: T;
+  options: ReadonlyArray<SelectOption<T>>;
+  onChange: (value: T) => void;
+  placeholder?: string;
+  disabled?: boolean;
+}
+
+function supportsNativeAnchorSelect(): boolean {
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('position-area: block-end') &&
+    CSS.supports('width: anchor-size(width)')
+  );
+}
+
+export function SelectField<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  placeholder = 'Selecionar',
+  disabled = false,
+}: SelectFieldProps<T>) {
+  const [open, setOpen] = useState(false);
+  const [fallbackRect, setFallbackRect] = useState<{
+    top: number;
+    left: number;
+    width: number;
+  } | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLUListElement>(null);
+  const labelId = useId();
+  const rawId = useId();
+  const listboxId = useId();
+  const anchorName = `--inova-sel-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  const supportsAnchor = supportsNativeAnchorSelect();
+  const supportsPopover =
+    typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover');
+
+  const updateFallbackPosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const estimatedHeight = Math.min(options.length * 36 + 10, 240);
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const openUpwards = spaceBelow < estimatedHeight && rect.top > spaceBelow;
+    const top = openUpwards
+      ? Math.max(8, rect.top - estimatedHeight - 4)
+      : Math.min(window.innerHeight - estimatedHeight - 8, rect.bottom + 4);
+    setFallbackRect({
+      top,
+      left: Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)),
+      width: rect.width,
+    });
+  }, [options.length]);
+
+  const openMenu = useCallback(() => {
+    if (!supportsAnchor) {
+      updateFallbackPosition();
+    }
+    const popoverEl = popoverRef.current;
+    if (popoverEl && supportsPopover && typeof popoverEl.showPopover === 'function') {
+      if (!popoverEl.matches(':popover-open')) {
+        popoverEl.showPopover();
+      }
+      setOpen(true);
+      return;
+    }
+    setOpen(true);
+  }, [supportsAnchor, supportsPopover, updateFallbackPosition]);
+
+  const closeMenu = useCallback(() => {
+    const popoverEl = popoverRef.current;
+    if (popoverEl && supportsPopover && typeof popoverEl.hidePopover === 'function') {
+      if (popoverEl.matches(':popover-open')) {
+        popoverEl.hidePopover();
+      }
+    }
+    setOpen(false);
+  }, [supportsPopover]);
+
+  useEffect(() => {
+    if (!open || supportsAnchor) return;
+    const handleReposition = () => updateFallbackPosition();
+    window.addEventListener('scroll', handleReposition, true);
+    window.addEventListener('resize', handleReposition);
+    return () => {
+      window.removeEventListener('scroll', handleReposition, true);
+      window.removeEventListener('resize', handleReposition);
+    };
+  }, [open, supportsAnchor, updateFallbackPosition]);
+
+  useEffect(() => {
+    if (!open || supportsPopover) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, supportsPopover]);
+
+  const currentOption = options.find((opt) => opt.value === value);
+  const triggerStyle: CSSProperties = { anchorName };
+  const popoverStyle: CSSProperties | undefined = supportsAnchor
+    ? { positionAnchor: anchorName }
+    : fallbackRect
+      ? {
+          position: 'fixed',
+          top: `${fallbackRect.top}px`,
+          left: `${fallbackRect.left}px`,
+          width: `${fallbackRect.width}px`,
+          zIndex: 60,
+        }
+      : undefined;
+
+  return (
+    <div ref={rootRef} className="relative flex w-full flex-col gap-1.5">
+      {label && (
+        <span id={labelId} className="text-label-md text-text-primary">
+          {label}
+        </span>
+      )}
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={listboxId}
+        aria-labelledby={label ? labelId : undefined}
+        disabled={disabled}
+        style={triggerStyle}
+        onClick={() => {
+          if (open) {
+            closeMenu();
+          } else {
+            openMenu();
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            if (!open) {
+              openMenu();
+              return;
+            }
+            const idx = options.findIndex((item) => item.value === value);
+            const delta = event.key === 'ArrowDown' ? 1 : -1;
+            const nextIdx = (idx + delta + options.length) % options.length;
+            const nextOpt = options[nextIdx];
+            if (nextOpt) {
+              onChange(nextOpt.value);
+            }
+          }
+        }}
+        className={`flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-[10px] border bg-bg-surface px-3 text-left text-body-md text-text-primary transition-shadow disabled:cursor-not-allowed disabled:opacity-50 ${
+          open
+            ? 'border-primary-fill ring-3 ring-primary-subtle'
+            : 'border-border-strong hover:bg-bg-hover/40'
+        }`}
+      >
+        <span className="flex min-w-0 items-center gap-2 truncate">
+          {currentOption?.colorDot && (
+            <span
+              className="h-2.5 w-2.5 shrink-0 rounded-full"
+              style={{ backgroundColor: currentOption.colorDot }}
+            />
+          )}
+          <span className="truncate">{currentOption?.label ?? placeholder}</span>
+        </span>
+        <CaretDown
+          size={16}
+          className={`shrink-0 text-text-secondary transition-transform ${open ? 'rotate-180' : ''}`}
+        />
+      </button>
+
+      <ul
+        ref={popoverRef}
+        id={listboxId}
+        popover={supportsPopover ? 'auto' : undefined}
+        role="listbox"
+        hidden={supportsPopover ? undefined : !open}
+        style={popoverStyle}
+        onToggle={(event) => {
+          const toggleEvent = event as unknown as { newState?: string };
+          if (toggleEvent.newState === 'open') {
+            if (!supportsAnchor) {
+              updateFallbackPosition();
+            }
+            setOpen(true);
+          } else if (toggleEvent.newState === 'closed') {
+            setOpen(false);
+          }
+        }}
+        className="inova-select-popover max-h-60 overflow-y-auto rounded-[10px] border border-border-default bg-bg-raised p-1 shadow-e3"
+      >
+        {options.map((opt) => {
+          const selected = opt.value === value;
+          return (
+            <li key={opt.value} role="option" aria-selected={selected}>
+              <button
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  closeMenu();
+                }}
+                className={`flex h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 text-left text-body-md transition-colors ${
+                  selected
+                    ? 'bg-bg-selected font-medium text-primary-subtle-text'
+                    : 'text-text-primary hover:bg-bg-hover'
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2 truncate">
+                  {opt.colorDot && (
+                    <span
+                      className="h-2.5 w-2.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: opt.colorDot }}
+                    />
+                  )}
+                  <span className="truncate">{opt.label}</span>
+                </span>
+                {selected && (
+                  <Check size={15} weight="bold" className="shrink-0 text-primary-fill" />
+                )}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+const TONE_CLASSES: Record<ToneKind, string> = {
+  primary: 'bg-primary-subtle text-primary-subtle-text',
+  secondary: 'bg-secondary-subtle text-secondary-subtle-text',
+  accent: 'bg-accent-subtle text-accent-subtle-text',
+  success: 'bg-success-bg text-success-fg',
+  warning: 'bg-warning-bg text-warning-fg',
+  danger: 'bg-danger-bg text-danger-fg',
+};
+
+interface LabelChipProps {
+  name: string;
+  tone: ToneKind;
+}
+
+export function LabelChip({ name, tone }: LabelChipProps) {
+  return (
+    <span
+      className={`inline-flex h-[22px] items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 text-[12px] font-medium leading-4 ${TONE_CLASSES[tone]}`}
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-current" />
+      <span>{name}</span>
+    </span>
+  );
+}
+
+interface AvatarProps {
+  name: string;
+  size?: 'sm' | 'md' | 'lg';
+  tone?: ToneKind;
+}
+
+export function Avatar({ name, size = 'md', tone = 'primary' }: AvatarProps) {
+  const sizeClass =
+    size === 'sm'
+      ? 'h-6 w-6 text-[10px]'
+      : size === 'lg'
+        ? 'h-10 w-10 text-[13px]'
+        : 'h-9 w-9 text-[13px]';
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${sizeClass} ${TONE_CLASSES[tone]}`}
+    >
+      {getInitials(name)}
+    </span>
+  );
+}
+
+interface ModalDialogProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  widthClass?: string;
+  children: ReactNode;
+}
+
+export function ModalDialog({
+  open,
+  onClose,
+  title,
+  widthClass = 'max-w-[560px]',
+  children,
+}: ModalDialogProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      closedby="any"
+      onClose={() => {
+        const dialog = dialogRef.current;
+        if (dialog) {
+          dialog.returnValue = '';
+        }
+        onClose();
+      }}
+      onClick={(event) => {
+        const dialog = dialogRef.current;
+        if (!dialog || 'closedBy' in HTMLDialogElement.prototype || event.target !== dialog) {
+          return;
+        }
+        const rect = dialog.getBoundingClientRect();
+        const inside =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!inside) {
+          dialog.close();
+        }
+      }}
+      className={`m-auto w-[calc(100vw-32px)] ${widthClass} rounded-[14px] border border-border-default bg-bg-raised p-0 text-text-primary shadow-e4`}
+    >
+      <div className="flex items-center justify-between border-b border-border-subtle px-5 py-4">
+        <h2 id={titleId} className="text-heading-sm text-text-primary">
+          {title}
+        </h2>
+        <IconButton label="Fechar" size="sm" onClick={onClose}>
+          <X size={18} />
+        </IconButton>
+      </div>
+      <div className="max-h-[82vh] overflow-y-auto p-5">{children}</div>
+    </dialog>
+  );
+}
+
+interface ConfirmDialogProps {
+  open: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+  title: string;
+  description: string;
+  confirmLabel: string;
+  error?: string | null;
+  busy?: boolean;
+}
+
+export function ConfirmDialog({
+  open,
+  onClose,
+  onConfirm,
+  title,
+  description,
+  confirmLabel,
+  error = null,
+  busy = false,
+}: ConfirmDialogProps) {
+  return (
+    <ModalDialog open={open} onClose={onClose} title={title} widthClass="max-w-[440px]">
+      <div className="space-y-4">
+        <p className="text-body-md text-text-secondary">{description}</p>
+        {error && (
+          <div className="rounded-[10px] bg-danger-bg p-3 text-body-sm text-danger-fg">{error}</div>
+        )}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={onConfirm}>
+            {confirmLabel}
+          </Button>
+        </div>
+      </div>
+    </ModalDialog>
+  );
+}
+
+export interface ToastMessage {
+  id: string;
+  text: string;
+  tone?: 'default' | 'error';
+}
+
+interface ToastBannerProps {
+  toast: ToastMessage | null;
+  onDismiss: () => void;
+}
+
+export function ToastBanner({ toast, onDismiss }: ToastBannerProps) {
+  if (!toast) return null;
+  const isError = toast.tone === 'error';
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className={`fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-[10px] py-2.5 pl-4 pr-2.5 text-[14px] font-medium shadow-e4 ${
+        isError ? 'bg-danger-fill text-primary-on' : 'bg-text-primary text-bg-surface'
+      }`}
+    >
+      {isError ? (
+        <Warning size={18} weight="fill" className="shrink-0" />
+      ) : (
+        <CheckCircle size={18} weight="fill" className="shrink-0" />
+      )}
+      <span>{toast.text}</span>
+      <button
+        type="button"
+        onClick={onDismiss}
+        aria-label="Fechar aviso"
+        className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-[8px] opacity-80 hover:opacity-100"
+      >
+        <X size={16} />
+      </button>
+    </div>
+  );
+}

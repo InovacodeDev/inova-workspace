@@ -435,7 +435,14 @@ void describe('workspace worker routes', async () => {
       user: { id: string; email: string; role: string };
       enabledFeatures: string[];
     }>();
-    assert.deepEqual(initialBody.enabledFeatures, ['calendar', 'dash', 'drive', 'mail', 'sso']);
+    assert.deepEqual(initialBody.enabledFeatures, [
+      'calendar',
+      'dash',
+      'docs',
+      'drive',
+      'mail',
+      'sso',
+    ]);
 
     sqlite
       .prepare(
@@ -451,7 +458,7 @@ void describe('workspace worker routes', async () => {
     );
     assert.equal(updatedRes.status, 200);
     const updatedBody = await updatedRes.json<{ enabledFeatures: string[] }>();
-    assert.deepEqual(updatedBody.enabledFeatures, ['dash', 'drive', 'mail', 'sso']);
+    assert.deepEqual(updatedBody.enabledFeatures, ['dash', 'docs', 'drive', 'mail', 'sso']);
   });
 
   await it('records audit_logs for SSO auth events and admin actions without leaking secrets', async () => {
