@@ -34,7 +34,7 @@ const APP_CATALOG: ReadonlyArray<LauncherAppDefinition> = [
   {
     id: 'docs',
     featureKey: 'docs',
-    label: 'InovaDocs',
+    label: 'InovaAtlas',
     description: 'Base de conhecimento',
     localPort: 8790,
     subdomain: 'docs',
@@ -42,7 +42,7 @@ const APP_CATALOG: ReadonlyArray<LauncherAppDefinition> = [
   {
     id: 'kanban',
     featureKey: 'kanban',
-    label: 'InovaKanban',
+    label: 'InovaFlow',
     description: 'Projetos e sprints',
     localPort: 8791,
     subdomain: 'kanban',

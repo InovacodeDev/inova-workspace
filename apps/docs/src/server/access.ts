@@ -162,7 +162,7 @@ export async function ensureInitialDocsSeed(db: AppDb, userId: string): Promise<
   const guidePageId = 'page-geral-arquitetura';
 
   const homeMarkdown = [
-    '## Bem-vindo ao InovaDocs',
+    '## Bem-vindo ao InovaAtlas',
     '',
     'Centralize decisões técnicas, runbooks operacionais, atas de reunião e guias internos do **InovaWorkspace**.',
     '',
@@ -185,7 +185,7 @@ export async function ensureInitialDocsSeed(db: AppDb, userId: string): Promise<
     '| --- | --- | --- |',
     '| InovaMail | `mail.inovacode.dev` | `8788` |',
     '| InovaAdmin | `admin.inovacode.dev` | `8789` |',
-    '| InovaDocs | `docs.inovacode.dev` | `8790` |',
+    '| InovaAtlas | `docs.inovacode.dev` | `8790` |',
     '',
     '### Boas práticas de documentação',
     '',
@@ -231,7 +231,7 @@ export async function ensureInitialDocsSeed(db: AppDb, userId: string): Promise<
           spaceId,
           parentId: null,
           slug: 'boas-vindas-ao-inovadocs',
-          title: 'Boas-vindas ao InovaDocs',
+          title: 'Boas-vindas ao InovaAtlas',
           icon: 'BookOpen',
           coverTone: 'primary',
           contentMarkdown: homeMarkdown,
@@ -280,7 +280,7 @@ export async function ensureInitialDocsSeed(db: AppDb, userId: string): Promise<
           id: 'rev-geral-inicio-v1',
           pageId: homePageId,
           version: 1,
-          title: 'Boas-vindas ao InovaDocs',
+          title: 'Boas-vindas ao InovaAtlas',
           contentMarkdown: homeMarkdown,
           changeSummary: 'Página inicial do espaço',
           authorId: userId,

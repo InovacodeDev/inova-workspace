@@ -197,7 +197,7 @@ export function App() {
         await loadSpacePages(firstSpaceId);
       }
     } catch (err: unknown) {
-      setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaDocs.');
+      setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaAtlas.');
     }
   }, [loadOverview, loadSpacePages, loadSpacesAndTemplates]);
 
@@ -315,7 +315,7 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas p-6">
         <div className="w-full max-w-[440px] space-y-4 rounded-[14px] border border-border-default bg-bg-surface p-6 shadow-e2">
           <BrandLogo />
-          <h1 className="text-heading-md text-text-primary">Falha ao acessar InovaDocs</h1>
+          <h1 className="text-heading-md text-text-primary">Falha ao acessar InovaAtlas</h1>
           <p className="text-body-md text-danger-fg">{loadError}</p>
           <Button variant="primary" onClick={() => void loadBootstrap()}>
             Tentar novamente
@@ -328,7 +328,7 @@ export function App() {
   if (!me) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas text-body-md text-text-secondary">
-        Carregando InovaDocs...
+        Carregando InovaAtlas...
       </div>
     );
   }
@@ -338,9 +338,9 @@ export function App() {
       <div className="flex min-h-screen items-center justify-center bg-bg-canvas p-6">
         <div className="w-full max-w-[460px] space-y-4 rounded-[14px] border border-border-default bg-bg-surface p-6 shadow-e2">
           <BrandLogo />
-          <h1 className="text-heading-md text-text-primary">Módulo InovaDocs desativado</h1>
+          <h1 className="text-heading-md text-text-primary">Módulo InovaAtlas desativado</h1>
           <p className="text-body-sm text-text-secondary">
-            O acesso ao InovaDocs está bloqueado para a conta {me.user.email}. Solicite a liberação
+            O acesso ao InovaAtlas está bloqueado para a conta {me.user.email}. Solicite a liberação
             da flag <code className="text-mono-sm">docs</code> no painel administrativo InovaAdmin.
           </p>
           <div className="flex gap-2">
@@ -434,7 +434,7 @@ export function App() {
           </div>
         </div>
 
-        <nav aria-label="Navegação do InovaDocs" className="space-y-1">
+        <nav aria-label="Navegação do InovaAtlas" className="space-y-1">
           {(
             [
               { id: 'home', label: 'Início', icon: <House size={18} /> },
@@ -539,7 +539,7 @@ export function App() {
               rel="noreferrer"
               className="inline-flex items-center justify-between rounded-[8px] px-2 py-1 text-text-secondary hover:bg-bg-hover hover:text-text-primary"
             >
-              <span>InovaKanban</span>
+              <span>InovaFlow</span>
               <ArrowSquareOut size={14} />
             </a>
           )}

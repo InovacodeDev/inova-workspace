@@ -196,7 +196,7 @@ export function createDocsAuthMiddleware(
     if (c.req.path !== '/api/v1/me' && !enabledFeatures.includes('docs')) {
       return c.json(
         {
-          error: 'Módulo InovaDocs desativado para esta conta.',
+          error: 'Módulo InovaAtlas desativado para esta conta.',
           code: 'feature_disabled',
         },
         403,

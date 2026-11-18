@@ -50,7 +50,7 @@ export const DOC_TEMPLATES: ReadonlyArray<DocTemplateDefinition> = [
       '## Consequências',
       '',
       '- [ ] Atualizar runbooks afetados',
-      '- [ ] Criar tarefas de migração no InovaKanban',
+      '- [ ] Criar tarefas de migração no InovaFlow',
       '',
     ].join('\n'),
   },

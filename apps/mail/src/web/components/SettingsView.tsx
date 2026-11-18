@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowSquareOut,
   At,
   Bell,
   CalendarBlank,
@@ -16,7 +15,6 @@ import {
   Trash,
   User,
   UserCircle,
-  UsersThree,
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
 import { SecurityCredentialsPanel } from './SecurityAndAdminPanels';
@@ -40,8 +38,7 @@ export type SettingsTab =
   | 'calendar'
   | 'privacy'
   | 'domains'
-  | 'storage'
-  | 'admin';
+  | 'storage';
 
 interface SettingsViewProps {
   initialTab?: SettingsTab;
@@ -70,12 +67,10 @@ const SYSTEM_ITEMS: Array<{
   id: SettingsTab;
   label: string;
   icon: typeof Gear;
-  adminOnly?: boolean;
 }> = [
   { id: 'privacy', label: 'Privacidade e segurança', icon: ShieldCheck },
   { id: 'domains', label: 'Domínios próprios', icon: Globe },
   { id: 'storage', label: 'Plano e armazenamento', icon: HardDrive },
-  { id: 'admin', label: 'Administração (Contas & SSO)', icon: UsersThree, adminOnly: true },
 ];
 
 const LANGUAGE_OPTIONS = [
@@ -121,7 +116,6 @@ export function SettingsView({
   storage,
   domain,
   teamDomain,
-  localDev = false,
   onSaved,
   onStorageChanged,
   onShowToast,
@@ -283,33 +277,31 @@ export function SettingsView({
 
           <div className="border-t border-border-subtle pt-3">
             <ul className="space-y-0.5">
-              {SYSTEM_ITEMS.filter((item) => !item.adminOnly || user.role === 'admin').map(
-                (item) => {
-                  const Icon = item.icon;
-                  const active = activeTab === item.id;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={active ? 'page' : undefined}
-                        onClick={() => setActiveTab(item.id)}
-                        className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
-                          active
-                            ? 'bg-bg-selected font-semibold text-primary-subtle-text'
-                            : 'font-medium text-text-primary hover:bg-bg-hover'
-                        }`}
-                      >
-                        <Icon
-                          size={20}
-                          weight={active ? 'fill' : 'regular'}
-                          className={active ? 'text-primary-fill' : 'text-text-secondary'}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    </li>
-                  );
-                },
-              )}
+              {SYSTEM_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = activeTab === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
+                        active
+                          ? 'bg-bg-selected font-semibold text-primary-subtle-text'
+                          : 'font-medium text-text-primary hover:bg-bg-hover'
+                      }`}
+                    >
+                      <Icon
+                        size={20}
+                        weight={active ? 'fill' : 'regular'}
+                        className={active ? 'text-primary-fill' : 'text-text-secondary'}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>
@@ -771,52 +763,6 @@ export function SettingsView({
               </div>
 
               <SecurityCredentialsPanel onShowToast={onShowToast} />
-            </div>
-          )}
-
-          {activeTab === 'admin' && user.role === 'admin' && (
-            <div className="rounded-[14px] border border-border-default bg-bg-surface p-5 shadow-e1 space-y-4">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="space-y-1">
-                  <h2 className="text-heading-sm text-text-primary">
-                    Administração do Workspace (InovaAdmin)
-                  </h2>
-                  <p className="text-body-sm text-text-secondary">
-                    Contas corporativas, aplicações OIDC/SSO, caixas compartilhadas, feature flags e
-                    logs de auditoria são gerenciados centralmente no InovaAdmin.
-                  </p>
-                </div>
-                <a
-                  href={localDev ? 'http://localhost:8789' : `https://admin.${domain}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-[10px] bg-primary-fill px-4 text-label-md text-primary-on shadow-e1 transition-colors hover:bg-primary-hover"
-                >
-                  <span>
-                    {localDev
-                      ? 'Abrir InovaAdmin (localhost:8789)'
-                      : `Abrir InovaAdmin (admin.${domain})`}
-                  </span>
-                  <ArrowSquareOut size={16} />
-                </a>
-              </div>
-
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3.5">
-                  <p className="text-label-md text-text-primary">Contas e caixas compartilhadas</p>
-                  <p className="text-body-sm text-text-secondary">
-                    Provisione usuários, regenere tokens de ativação e administre permissões de
-                    caixas da equipe.
-                  </p>
-                </div>
-                <div className="rounded-[10px] border border-border-subtle bg-bg-sunken p-3.5">
-                  <p className="text-label-md text-text-primary">SSO, feature flags e auditoria</p>
-                  <p className="text-body-sm text-text-secondary">
-                    Configure clientes OIDC, controle acesso aos aplicativos e acompanhe eventos
-                    críticos em tempo real.
-                  </p>
-                </div>
-              </div>
             </div>
           )}
 
