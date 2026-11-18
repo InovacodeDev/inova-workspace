@@ -6,7 +6,7 @@ CUIDADO: Execute este procedimento em janela de manutenção para evitar novas g
 ## Pré-requisitos
 
 - Instale e autentique o Wrangler CLI na conta Cloudflare alvo.
-- Execute todos os comandos deste runbook dentro do diretório `apps/workspace`.
+- Execute os comandos `wrangler` dos Passos 1 a 5 dentro do diretório `apps/workspace`.
 - Verifique que as migrações `0000` a `0003` estão em `packages/db/drizzle/migrations`.
 
 ## Passo 1: Exportar o banco remoto atual
@@ -118,21 +118,23 @@ pnpm --filter @inovamail/admin exec wrangler secret put CF_ACCESS_AUD
 
 ## Passo 8: Publicar os Workers na ordem correta
 
+Execute os comandos `pnpm` abaixo na raiz do monorepo.
+
 1. Confirme que as migrações `0000` a `0003` estão aplicadas no banco remoto `inovacode`.
 2. Confirme que `database_id` em `apps/workspace/wrangler.jsonc` e `apps/admin/wrangler.jsonc` aponta para `inovacode`.
-3. Publique o Worker `inovamail` primeiro:
+3. Publique o Worker `inovamail` primeiro na raiz do monorepo:
 
 ```bash
 pnpm run deploy
 ```
 
-4. Publique o Worker `inovadash` em seguida:
+4. Publique o Worker `inovadash` em seguida na raiz do monorepo:
 
 ```bash
 pnpm run deploy:admin
 ```
 
-5. Para deploys futuros após a publicação inicial, execute:
+5. Para deploys futuros na raiz do monorepo, execute:
 
 ```bash
 pnpm run deploy:all
@@ -143,10 +145,10 @@ pnpm run deploy:all
 O InovaDash autentica administradores pelo JWT do Cloudflare Access e pela tabela `users` (`role = 'admin'` e `status = 'active'`).
 O InovaDash não exige um cliente OIDC separado na tabela `oidc_clients`.
 
-Se clientes externos usam SSO via InovaMail, verifique os registros na tabela `oidc_clients` do banco `inovacode`:
+Se clientes externos usam SSO via InovaMail, execute o comando abaixo dentro de `apps/workspace` ou `apps/admin` para listar `oidc_clients`:
 
 ```bash
-wrangler d1 execute inovacode --remote --command="SELECT client_id, name, redirect_uris FROM oidc_clients ORDER BY name;"
+wrangler d1 execute inovacode --remote --command="SELECT id, name, redirect_uris_json FROM oidc_clients ORDER BY name;"
 ```
 
 ## Passo 10: Checklist de verificação em produção
