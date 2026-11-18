@@ -861,3 +861,133 @@ export const kanbanIssueActivities = sqliteTable(
   },
   (table) => [index('kanban_issue_activities_issue_idx').on(table.issueId, table.createdAt)],
 );
+
+export const aiConnectors = sqliteTable(
+  'ai_connectors',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    provider: text('provider', {
+      enum: ['mcp', 'claude', 'openai', 'cursor', 'antigravity', 'custom'],
+    })
+      .notNull()
+      .default('mcp'),
+    mode: text('mode', { enum: ['global', 'user'] })
+      .notNull()
+      .default('global'),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    tokenPrefix: text('token_prefix').notNull(),
+    tokenHash: text('token_hash').notNull().unique(),
+    scopesJson: text('scopes_json').notNull().default('["kanban:read","kanban:write"]'),
+    projectIdsJson: text('project_ids_json').notNull().default('[]'),
+    status: text('status', { enum: ['active', 'revoked'] })
+      .notNull()
+      .default('active'),
+    lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+    expiresAt: integer('expires_at', { mode: 'timestamp_ms' }),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    index('ai_connectors_user_idx').on(table.userId),
+    index('ai_connectors_status_idx').on(table.status),
+  ],
+);
+
+export const githubConnections = sqliteTable('github_connections', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  ownerLogin: text('owner_login').notNull(),
+  apiBaseUrl: text('api_base_url').notNull().default('https://api.github.com'),
+  accessToken: text('access_token').notNull(),
+  tokenMask: text('token_mask').notNull(),
+  webhookSecret: text('webhook_secret'),
+  status: text('status', { enum: ['active', 'disabled'] })
+    .notNull()
+    .default('active'),
+  lastSyncedAt: integer('last_synced_at', { mode: 'timestamp_ms' }),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: integer('created_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+export const githubProjectRepos = sqliteTable(
+  'github_project_repos',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id').references(() => githubConnections.id, {
+      onDelete: 'set null',
+    }),
+    repoFullName: text('repo_full_name').notNull(),
+    repoUrl: text('repo_url').notNull(),
+    defaultBranch: text('default_branch').notNull().default('main'),
+    autoLinkByKey: integer('auto_link_by_key', { mode: 'boolean' }).notNull().default(true),
+    autoMoveStatus: integer('auto_move_status', { mode: 'boolean' }).notNull().default(true),
+    lastSyncedAt: integer('last_synced_at', { mode: 'timestamp_ms' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('github_project_repos_unique_idx').on(table.projectId, table.repoFullName),
+    index('github_project_repos_project_idx').on(table.projectId),
+  ],
+);
+
+export const githubIssueLinks = sqliteTable(
+  'github_issue_links',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => kanbanProjects.id, { onDelete: 'cascade' }),
+    issueId: text('issue_id').references(() => kanbanIssues.id, { onDelete: 'set null' }),
+    repoFullName: text('repo_full_name').notNull(),
+    kind: text('kind', { enum: ['issue', 'pull_request'] }).notNull(),
+    number: integer('number').notNull(),
+    title: text('title').notNull(),
+    htmlUrl: text('html_url').notNull(),
+    state: text('state', { enum: ['open', 'closed', 'merged'] })
+      .notNull()
+      .default('open'),
+    authorLogin: text('author_login').notNull().default(''),
+    branchName: text('branch_name'),
+    syncedAt: integer('synced_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (table) => [
+    uniqueIndex('github_issue_links_repo_num_idx').on(
+      table.projectId,
+      table.repoFullName,
+      table.kind,
+      table.number,
+    ),
+    index('github_issue_links_issue_idx').on(table.issueId),
+    index('github_issue_links_project_idx').on(table.projectId, table.updatedAt),
+  ],
+);

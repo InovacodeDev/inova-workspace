@@ -3,12 +3,21 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import {
+  AI_CONNECTOR_TOKEN_PREFIX,
   appFeatures,
   auditLogs,
   buildAuditLogRecord,
+  buildGithubItemUrl,
   createDb,
+  extractAiConnectorToken,
+  extractIssueKeysFromText,
+  generateAiConnectorSecret,
+  hasConnectorScope,
   listEffectiveFeaturesForUser,
+  maskGithubToken,
   mergeFeatureAccess,
+  normalizeRepoFullName,
+  parseConnectorScopes,
   recordAuditLog,
   userAppAccess,
 } from './index.ts';
@@ -334,19 +343,21 @@ void describe('feature flag helpers', async () => {
     });
   });
 
-  await it('includes consolidated migrations 0000 through 0005 with idempotent app_features seeds', () => {
+  await it('includes consolidated migrations 0000 through 0007 with idempotent app_features seeds', () => {
     const migrationsDir = join(import.meta.dirname, '..', 'drizzle', 'migrations');
     const sqlFiles = readdirSync(migrationsDir)
       .filter((name) => name.endsWith('.sql'))
       .sort();
 
-    assert.equal(sqlFiles.length, 6);
+    assert.equal(sqlFiles.length, 8);
     assert.ok(sqlFiles[0]?.startsWith('0000_'));
     assert.ok(sqlFiles[1]?.startsWith('0001_'));
     assert.ok(sqlFiles[2]?.startsWith('0002_'));
     assert.ok(sqlFiles[3]?.startsWith('0003_'));
     assert.ok(sqlFiles[4]?.startsWith('0004_'));
     assert.ok(sqlFiles[5]?.startsWith('0005_'));
+    assert.ok(sqlFiles[6]?.startsWith('0006_'));
+    assert.ok(sqlFiles[7]?.startsWith('0007_'));
 
     const migration0003 = readFileSync(join(migrationsDir, sqlFiles[3] ?? ''), 'utf8');
     assert.match(migration0003, /CREATE TABLE `audit_logs`/);
@@ -370,5 +381,87 @@ void describe('feature flag helpers', async () => {
     assert.match(migration0005, /CREATE TABLE `kanban_issues`/);
     assert.match(migration0005, /INSERT OR IGNORE INTO `app_features`/);
     assert.ok(migration0005.includes(`'kanban'`));
+
+    const migration0006 = readFileSync(join(migrationsDir, sqlFiles[6] ?? ''), 'utf8');
+    assert.match(migration0006, /CREATE TABLE `ai_connectors`/);
+    assert.match(migration0006, /CREATE UNIQUE INDEX `ai_connectors_token_hash_unique`/);
+
+    const migration0007 = readFileSync(join(migrationsDir, sqlFiles[7] ?? ''), 'utf8');
+    assert.match(migration0007, /CREATE TABLE `github_connections`/);
+    assert.match(migration0007, /CREATE TABLE `github_project_repos`/);
+    assert.match(migration0007, /CREATE TABLE `github_issue_links`/);
+    assert.match(migration0007, /InovaAtlas/);
+    assert.match(migration0007, /InovaFlow/);
+  });
+});
+
+void describe('ai connector helpers', async () => {
+  await it('generates prefixed tokens and hashes without collisions', async () => {
+    const first = await generateAiConnectorSecret();
+    const second = await generateAiConnectorSecret();
+
+    assert.ok(first.rawToken.startsWith(AI_CONNECTOR_TOKEN_PREFIX));
+    assert.ok(first.tokenPrefix.startsWith(AI_CONNECTOR_TOKEN_PREFIX));
+    assert.equal(first.tokenPrefix.length, AI_CONNECTOR_TOKEN_PREFIX.length + 8);
+    assert.equal(first.tokenHash.length, 64);
+    assert.notEqual(first.rawToken, second.rawToken);
+    assert.notEqual(first.tokenHash, second.tokenHash);
+  });
+
+  await it('extracts connector tokens from authorization or x-inova-ai-key headers', () => {
+    const bearerHeaders = new Headers({
+      authorization: 'Bearer inova_ai_abcdef123456',
+    });
+    assert.equal(extractAiConnectorToken(bearerHeaders), 'inova_ai_abcdef123456');
+
+    const apiKeyHeaders = new Headers({
+      'x-inova-ai-key': 'inova_ai_fedcba654321',
+    });
+    assert.equal(extractAiConnectorToken(apiKeyHeaders), 'inova_ai_fedcba654321');
+
+    const nonAiBearer = new Headers({
+      authorization: 'Bearer regular_jwt_token',
+    });
+    assert.equal(extractAiConnectorToken(nonAiBearer), null);
+  });
+
+  await it('parses scopes safely and grants read access when write scope is enabled', () => {
+    const parsed = parseConnectorScopes(
+      '["kanban:write","invalid:scope","docs:read","kanban:write"]',
+    );
+    assert.deepEqual(parsed, ['kanban:write', 'docs:read']);
+
+    assert.equal(hasConnectorScope(parsed, 'kanban:read'), true);
+    assert.equal(hasConnectorScope(parsed, 'kanban:write'), true);
+    assert.equal(hasConnectorScope(parsed, 'docs:read'), true);
+    assert.equal(hasConnectorScope(parsed, 'docs:write'), false);
+    assert.equal(hasConnectorScope(parsed, 'mail:read'), false);
+  });
+});
+
+void describe('github integration helpers', async () => {
+  await it('masks github tokens and normalizes repository names', () => {
+    assert.equal(maskGithubToken('ghp_1234567890abcdef'), 'ghp_12...cdef');
+    assert.equal(
+      normalizeRepoFullName('https://github.com/inovacode/inova-api.git'),
+      'inovacode/inova-api',
+    );
+    assert.equal(normalizeRepoFullName('inovacode/inova-web/extra'), null);
+    assert.equal(
+      buildGithubItemUrl('inovacode/inova-api', 'pull_request', 42),
+      'https://github.com/inovacode/inova-api/pull/42',
+    );
+    assert.equal(
+      buildGithubItemUrl('inovacode/inova-api', 'issue', 17),
+      'https://github.com/inovacode/inova-api/issues/17',
+    );
+  });
+
+  await it('extracts issue keys from branch names and PR titles', () => {
+    assert.deepEqual(
+      extractIssueKeysFromText('feat/inova-12-oauth and CORE-4 + inova-12', 'INOVA'),
+      ['INOVA-12'],
+    );
+    assert.deepEqual(extractIssueKeysFromText('[APP-3] Fix bug (OPS-9)'), ['APP-3', 'OPS-9']);
   });
 });

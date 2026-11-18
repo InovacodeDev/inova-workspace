@@ -10,3 +10,5 @@ export type InovaMailDb = AppDb;
 export * from './schema.ts';
 export * from './audit.ts';
 export * from './features.ts';
+export * from './connectors.ts';
+export * from './github.ts';

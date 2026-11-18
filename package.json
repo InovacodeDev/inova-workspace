@@ -21,7 +21,9 @@
     "format": "prettier --write .",
     "test": "pnpm -r test",
     "cf-typegen": "pnpm --filter @inovamail/webmail cf-typegen && pnpm --filter @inovamail/admin cf-typegen && pnpm --filter @inovamail/docs cf-typegen && pnpm --filter @inovamail/kanban cf-typegen",
-    "db:generate": "pnpm --filter @inovamail/db db:generate",
+    "db:migrate": "./scripts/db-migrate.sh",
+    "db:migrate:local": "./scripts/db-migrate.sh --local",
+    "db:migrate:remote": "./scripts/db-migrate.sh --remote",
     "local:docker": "./scripts/local-up.sh",
     "local:email": "./scripts/simulate-email.sh"
   },
