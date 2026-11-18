@@ -61,7 +61,8 @@ Consulte os guias abaixo para provisionamento, migrações e publicação:
 - `docs/superpowers/plans/runbook-d1-inovacode.md` — banco D1 `inovacode`, Cloudflare Zero Trust e deploy base.
 - `docs/superpowers/plans/runbook-deploy-inovaadmin.md` — publicação do InovaAdmin (`apps/admin`).
 - `docs/superpowers/plans/runbook-deploy-inovadocs.md` — publicação do InovaDocs (`apps/docs`).
-- `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaKanban (`apps/kanban`).
+- `docs/superpowers/plans/runbook-deploy-inovakanban.md` — publicação do InovaFlow (`apps/kanban`).
+- `docs/superpowers/plans/runbook-mcp-ai-connectors.md` — configuração e conexão do servidor MCP, conectores de IA e vínculo GitHub no InovaFlow.
 
 ```bash
 pnpm exec wrangler d1 create inovacode
