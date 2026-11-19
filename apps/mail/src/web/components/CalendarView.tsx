@@ -16,6 +16,7 @@ import {
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
 import { SidebarPortal } from './AppShell';
+import { parseLocalIsoDate } from './mailState';
 import {
   Avatar,
   Button,
@@ -36,9 +37,17 @@ import type {
   UserSettingsData,
 } from './types';
 
+export interface CalendarViewSnapshot {
+  viewMode: CalendarViewMode;
+  date: string;
+}
+
 interface CalendarViewProps {
   settings: UserSettingsData;
   focusDateIso: string | null;
+  initialViewState?: CalendarViewSnapshot;
+  externalViewState?: CalendarViewSnapshot & { syncVersion: number };
+  onViewStateChange?: (snapshot: CalendarViewSnapshot) => void;
   onShowToast: (options: { text: string }) => void;
 }
 
@@ -124,9 +133,20 @@ function isSameCalendarDay(a: Date, b: Date): boolean {
   );
 }
 
-export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarViewProps) {
-  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
+export function CalendarView({
+  settings,
+  focusDateIso,
+  initialViewState,
+  externalViewState,
+  onViewStateChange,
+  onShowToast,
+}: CalendarViewProps) {
+  const [anchorDate, setAnchorDate] = useState<Date>(
+    () => (initialViewState?.date ? parseLocalIsoDate(initialViewState.date) : null) ?? new Date(),
+  );
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(
+    () => initialViewState?.viewMode ?? 'week',
+  );
   const [calendarsList, setCalendarsList] = useState<CalendarItem[]>([]);
   const [eventsList, setEventsList] = useState<CalendarEventItem[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(null);
@@ -161,6 +181,22 @@ export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarVi
       });
     }
   }, [focusDateIso]);
+
+  useEffect(() => {
+    if (!externalViewState || externalViewState.syncVersion === 0) return;
+    queueMicrotask(() => {
+      setViewMode(externalViewState.viewMode);
+      const parsed = externalViewState.date ? parseLocalIsoDate(externalViewState.date) : null;
+      setAnchorDate(parsed ?? new Date());
+    });
+  }, [externalViewState]);
+
+  useEffect(() => {
+    onViewStateChange?.({
+      viewMode,
+      date: toDateInputValue(anchorDate),
+    });
+  }, [anchorDate, onViewStateChange, viewMode]);
 
   const dateRange = useMemo(() => {
     if (viewMode === 'day') {

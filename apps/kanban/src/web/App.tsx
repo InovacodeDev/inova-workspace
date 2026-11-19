@@ -18,6 +18,18 @@ import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { BacklogAndSprintsView } from './components/BacklogAndSprintsView';
 import { BoardView } from './components/BoardView';
 import { BrandLogo } from './components/BrandLogo';
+import {
+  loadInitialFlowState,
+  parseFlowUrlParams,
+  readProjectBoardFilters,
+  resolveEffectiveBoardScope,
+  resolveIssueIdByIdentifier,
+  resolveProjectByIdentifier,
+  saveFlowState,
+  syncFlowUrl,
+  writeProjectBoardFilters,
+} from './components/flowState';
+import type { BoardScopeFilter, GithubKindFilter, GithubStateFilter } from './components/flowState';
 import { GithubIntegrationView } from './components/GithubIntegrationView';
 import { IssueDetailModal } from './components/IssueDetailModal';
 import { MetricsView } from './components/MetricsView';
@@ -48,18 +60,39 @@ import type {
 } from './components/types';
 
 export function App() {
+  const initialStateRef = useRef(loadInitialFlowState());
+  const pendingProjectRef = useRef(initialStateRef.current.state.project);
+  const pendingIssueRef = useRef(initialStateRef.current.state.issue);
+  const bootstrapReadyRef = useRef(false);
+  const skipNextHistoryPushRef = useRef(true);
+  const nextNavModeRef = useRef<'replace' | 'push'>('replace');
+
   const [me, setMe] = useState<KanbanMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [section, setSection] = useState<KanbanSection>('board');
+  const [section, setSection] = useState<KanbanSection>(
+    () => initialStateRef.current.state.section,
+  );
   const [projects, setProjects] = useState<KanbanProjectItem[]>([]);
   const [workspaceUsers, setWorkspaceUsers] = useState<UserSummary[]>([]);
   const [activeProjectId, setActiveProjectId] = useState('');
   const [issues, setIssues] = useState<KanbanIssueItem[]>([]);
   const [sprints, setSprints] = useState<KanbanSprintItem[]>([]);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => initialStateRef.current.state.q);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [boardScope, setBoardScope] = useState<BoardScopeFilter | ''>(
+    () => initialStateRef.current.state.scope,
+  );
+  const [boardOnlyMine, setBoardOnlyMine] = useState(() => initialStateRef.current.state.mine);
+  const [boardEpicFilter, setBoardEpicFilter] = useState(() => initialStateRef.current.state.epic);
+  const [githubKindFilter, setGithubKindFilter] = useState<GithubKindFilter>(
+    () => initialStateRef.current.state.ghKind,
+  );
+  const [githubStateFilter, setGithubStateFilter] = useState<GithubStateFilter>(
+    () => initialStateRef.current.state.ghState,
+  );
 
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createIssueOpen, setCreateIssueOpen] = useState(false);
@@ -120,11 +153,20 @@ export function App() {
         return;
       }
       const loadedProjects = await loadProjects();
-      const firstId = loadedProjects[0]?.id ?? '';
-      if (firstId) {
-        setActiveProjectId(firstId);
-        await loadProjectData(firstId, '');
+      const targetProject = resolveProjectByIdentifier(loadedProjects, pendingProjectRef.current);
+      if (targetProject) {
+        if (initialStateRef.current.source !== 'url') {
+          const projectFilters = readProjectBoardFilters(targetProject.id);
+          if (projectFilters) {
+            setBoardScope(projectFilters.scope);
+            setBoardOnlyMine(projectFilters.mine);
+            setBoardEpicFilter(projectFilters.epic);
+          }
+        }
+        setActiveProjectId(targetProject.id);
+        await loadProjectData(targetProject.id, initialStateRef.current.state.q);
       }
+      bootstrapReadyRef.current = true;
     } catch (err: unknown) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaFlow.');
     }
@@ -155,6 +197,103 @@ export function App() {
     }, 180);
     return () => window.clearTimeout(timer);
   }, [activeProjectId, loadProjectData, me?.enabledFeatures, searchQuery]);
+
+  useEffect(() => {
+    if (!pendingIssueRef.current || issues.length === 0) return;
+    const resolved = resolveIssueIdByIdentifier(issues, pendingIssueRef.current);
+    pendingIssueRef.current = '';
+    if (resolved) {
+      queueMicrotask(() => {
+        setSelectedIssueId(resolved);
+      });
+    }
+  }, [issues]);
+
+  useEffect(() => {
+    if (!bootstrapReadyRef.current || !activeProjectId) return;
+    const currentProject = projects.find((p) => p.id === activeProjectId);
+    if (!currentProject) return;
+
+    const selectedIssue = selectedIssueId
+      ? issues.find((item) => item.id === selectedIssueId)
+      : undefined;
+    const selectedEpic = boardEpicFilter
+      ? issues.find(
+          (item) =>
+            item.type === 'epic' &&
+            (item.id === boardEpicFilter ||
+              item.issueKey.toLowerCase() === boardEpicFilter.toLowerCase()),
+        )
+      : undefined;
+
+    const snapshot = {
+      project: currentProject.key,
+      section,
+      q: searchQuery,
+      issue: selectedIssue?.issueKey ?? selectedIssueId ?? '',
+      scope: boardScope,
+      mine: boardOnlyMine,
+      epic: selectedEpic?.issueKey ?? boardEpicFilter,
+      ghKind: githubKindFilter,
+      ghState: githubStateFilter,
+    };
+
+    saveFlowState(snapshot);
+    writeProjectBoardFilters(currentProject.id, {
+      scope: boardScope,
+      mine: boardOnlyMine,
+      epic: selectedEpic?.issueKey ?? boardEpicFilter,
+    });
+
+    const mode = skipNextHistoryPushRef.current ? 'replace' : nextNavModeRef.current;
+    skipNextHistoryPushRef.current = false;
+    nextNavModeRef.current = 'replace';
+    syncFlowUrl(snapshot, mode);
+  }, [
+    activeProjectId,
+    boardEpicFilter,
+    boardOnlyMine,
+    boardScope,
+    githubKindFilter,
+    githubStateFilter,
+    issues,
+    projects,
+    searchQuery,
+    section,
+    selectedIssueId,
+  ]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseFlowUrlParams(new URLSearchParams(window.location.search));
+      skipNextHistoryPushRef.current = true;
+      if (parsed.project) {
+        const nextProject = resolveProjectByIdentifier(projects, parsed.project);
+        if (nextProject && nextProject.id !== activeProjectId) {
+          setActiveProjectId(nextProject.id);
+        }
+      }
+      setSection(parsed.section ?? 'board');
+      setSearchQuery(parsed.q ?? '');
+      setBoardScope(parsed.scope ?? '');
+      setBoardOnlyMine(parsed.mine ?? false);
+      setBoardEpicFilter(parsed.epic ?? '');
+      setGithubKindFilter(parsed.ghKind ?? 'all');
+      setGithubStateFilter(parsed.ghState ?? 'all');
+
+      if (parsed.issue) {
+        const resolved = resolveIssueIdByIdentifier(issues, parsed.issue);
+        setSelectedIssueId(resolved);
+        if (!resolved) {
+          pendingIssueRef.current = parsed.issue;
+        }
+      } else {
+        setSelectedIssueId(null);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeProjectId, issues, projects]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -240,6 +379,27 @@ export function App() {
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
 
+  const handleSelectProject = (projectId: string) => {
+    nextNavModeRef.current = 'push';
+    setSelectedIssueId(null);
+    setActiveProjectId(projectId);
+    const savedFilters = readProjectBoardFilters(projectId);
+    setBoardScope(savedFilters?.scope ?? '');
+    setBoardOnlyMine(savedFilters?.mine ?? false);
+    setBoardEpicFilter(savedFilters?.epic ?? '');
+    setMobileMenuOpen(false);
+  };
+
+  const handleOpenIssue = (issueId: string) => {
+    nextNavModeRef.current = 'push';
+    setSelectedIssueId(issueId);
+  };
+
+  const handleCloseIssue = () => {
+    nextNavModeRef.current = 'push';
+    setSelectedIssueId(null);
+  };
+
   const renderSidebarContent = () => (
     <div className="flex h-full flex-col justify-between p-4">
       <div className="space-y-6">
@@ -268,10 +428,7 @@ export function App() {
               size="sm"
               value={activeProject?.id ?? ''}
               options={projects.map((p) => ({ value: p.id, label: `${p.key} · ${p.name}` }))}
-              onChange={(projectId) => {
-                setActiveProjectId(projectId);
-                setMobileMenuOpen(false);
-              }}
+              onChange={handleSelectProject}
             />
           )}
         </div>
@@ -292,6 +449,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  nextNavModeRef.current = 'push';
                   setSection(item.id);
                   setMobileMenuOpen(false);
                 }}
@@ -442,6 +600,12 @@ export function App() {
               project={activeProject}
               issues={issues}
               currentUserId={me.user.id}
+              scopeFilter={resolveEffectiveBoardScope(activeProject, boardScope)}
+              onlyMine={boardOnlyMine}
+              epicFilter={boardEpicFilter}
+              onScopeFilterChange={setBoardScope}
+              onOnlyMineChange={setBoardOnlyMine}
+              onEpicFilterChange={setBoardEpicFilter}
               onMoveIssue={async (issueId, nextStatus) => {
                 await apiFetch(`/api/v1/issues/${issueId}`, {
                   method: 'PATCH',
@@ -449,7 +613,7 @@ export function App() {
                 });
                 await refreshActiveProject();
               }}
-              onOpenIssue={setSelectedIssueId}
+              onOpenIssue={handleOpenIssue}
               onOpenCreateIssue={(defaultStatus) => {
                 setCreateIssueStatus(defaultStatus);
                 setCreateIssueOpen(true);
@@ -461,7 +625,7 @@ export function App() {
               sprints={sprints}
               issues={issues}
               onRefresh={refreshActiveProject}
-              onOpenIssue={setSelectedIssueId}
+              onOpenIssue={handleOpenIssue}
               onOpenCreateIssue={() => {
                 setCreateIssueStatus('backlog');
                 setCreateIssueOpen(true);
@@ -472,7 +636,11 @@ export function App() {
             <GithubIntegrationView
               project={activeProject}
               issues={issues}
-              onOpenIssue={setSelectedIssueId}
+              kindFilter={githubKindFilter}
+              stateFilter={githubStateFilter}
+              onKindFilterChange={setGithubKindFilter}
+              onStateFilterChange={setGithubStateFilter}
+              onOpenIssue={handleOpenIssue}
               onRefreshProject={refreshActiveProject}
               onShowToast={showToast}
             />
@@ -522,9 +690,9 @@ export function App() {
           sprints={sprints}
           workspaceUsers={workspaceUsers}
           currentUser={me.user}
-          onClose={() => setSelectedIssueId(null)}
+          onClose={handleCloseIssue}
           onChanged={refreshActiveProject}
-          onSelectIssue={setSelectedIssueId}
+          onSelectIssue={handleOpenIssue}
           onShowToast={showToast}
         />
       )}

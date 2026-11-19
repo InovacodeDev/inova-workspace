@@ -18,6 +18,15 @@ import {
 } from '@phosphor-icons/react';
 import { apiFetch } from './components/api';
 import { AppLauncherMenu } from './components/AppLauncherMenu';
+import {
+  loadAtlasExpandedNodes,
+  loadInitialAtlasState,
+  parseAtlasUrlParams,
+  resolveSpaceByIdentifier,
+  saveAtlasExpandedNodes,
+  saveAtlasState,
+  syncAtlasUrl,
+} from './components/atlasState';
 import { BrandLogo } from './components/BrandLogo';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { DocIcon } from './components/MarkdownRenderer';
@@ -76,9 +85,14 @@ function buildPageTree(pages: DocPageItem[]): PageTreeNode[] {
 }
 
 export function App() {
+  const initialStateRef = useRef(loadInitialAtlasState());
+  const bootstrapReadyRef = useRef(false);
+  const skipNextHistoryPushRef = useRef(true);
+  const nextNavModeRef = useRef<'replace' | 'push'>('replace');
+
   const [me, setMe] = useState<DocsMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [section, setSection] = useState<DocsSection>('home');
+  const [section, setSection] = useState<DocsSection>(() => initialStateRef.current.state.section);
   const [spaces, setSpaces] = useState<DocSpaceItem[]>([]);
   const [workspaceUsers, setWorkspaceUsers] = useState<UserSummary[]>([]);
   const [templates, setTemplates] = useState<DocTemplateItem[]>([]);
@@ -87,13 +101,15 @@ export function App() {
   const [spacePages, setSpacePages] = useState<DocPageItem[]>([]);
   const [activePageId, setActivePageId] = useState<string | null>(null);
   const [pageDetail, setPageDetail] = useState<DocPageDetailResponse | null>(null);
-  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>(() =>
+    loadAtlasExpandedNodes(),
+  );
 
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => initialStateRef.current.state.q);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<DocSearchResultItem[]>([]);
@@ -151,7 +167,8 @@ export function App() {
   }, []);
 
   const openPage = useCallback(
-    async (spaceId: string, pageId: string) => {
+    async (spaceId: string, pageId: string, options?: { navMode?: 'replace' | 'push' }) => {
+      nextNavModeRef.current = options?.navMode ?? 'push';
       setActiveSpaceId(spaceId);
       setActivePageId(pageId);
       setSection('page');
@@ -184,11 +201,39 @@ export function App() {
         return;
       }
       const [loadedSpaces] = await Promise.all([loadSpacesAndTemplates(), loadOverview()]);
-      const firstSpaceId = loadedSpaces[0]?.id ?? '';
-      if (firstSpaceId) {
-        setActiveSpaceId(firstSpaceId);
-        await loadSpacePages(firstSpaceId);
+      const initial = initialStateRef.current.state;
+      const targetSpace = resolveSpaceByIdentifier(loadedSpaces, initial.space);
+      const loadedPages = targetSpace ? await loadSpacePages(targetSpace.id) : [];
+
+      if (targetSpace) {
+        setActiveSpaceId(targetSpace.id);
       }
+
+      if (initial.section === 'page' && initial.page) {
+        const matchedInSpace = loadedPages.find(
+          (item) =>
+            item.id === initial.page || item.slug.toLowerCase() === initial.page.toLowerCase(),
+        );
+        const targetPageId = matchedInSpace?.id ?? initial.page;
+        try {
+          const detailRes = await apiFetch<DocPageDetailResponse>(`/api/v1/pages/${targetPageId}`);
+          setPageDetail(detailRes);
+          setActivePageId(detailRes.page.id);
+          setActiveSpaceId(detailRes.page.spaceId);
+          setSection('page');
+          if (!targetSpace || detailRes.page.spaceId !== targetSpace.id) {
+            await loadSpacePages(detailRes.page.spaceId);
+          }
+        } catch {
+          setPageDetail(null);
+          setActivePageId(null);
+          setSection('home');
+        }
+      } else {
+        setSection(initial.section === 'page' ? 'home' : initial.section);
+      }
+
+      bootstrapReadyRef.current = true;
     } catch (err: unknown) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaAtlas.');
     }
@@ -264,6 +309,55 @@ export function App() {
   }, [searchQuery]);
 
   useEffect(() => {
+    saveAtlasExpandedNodes(expandedNodes);
+  }, [expandedNodes]);
+
+  useEffect(() => {
+    if (!bootstrapReadyRef.current) return;
+    const currentSpace = spaces.find((item) => item.id === activeSpaceId);
+    const snapshot = {
+      section,
+      space: currentSpace?.key ?? activeSpaceId,
+      page: activePageId ?? '',
+      q: searchQuery,
+    };
+    saveAtlasState(snapshot);
+
+    const mode = skipNextHistoryPushRef.current ? 'replace' : nextNavModeRef.current;
+    skipNextHistoryPushRef.current = false;
+    nextNavModeRef.current = 'replace';
+    syncAtlasUrl(snapshot, mode);
+  }, [activePageId, activeSpaceId, searchQuery, section, spaces]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseAtlasUrlParams(new URLSearchParams(window.location.search));
+      skipNextHistoryPushRef.current = true;
+      const targetSpace = parsed.space
+        ? resolveSpaceByIdentifier(spaces, parsed.space)
+        : (spaces.find((s) => s.id === activeSpaceId) ?? spaces[0] ?? null);
+      const nextSection = parsed.section ?? (parsed.page ? 'page' : 'home');
+      setSearchQuery(parsed.q ?? '');
+
+      if (nextSection === 'page' && parsed.page) {
+        void openPage(targetSpace?.id ?? activeSpaceId, parsed.page, { navMode: 'replace' });
+        return;
+      }
+
+      if (targetSpace && targetSpace.id !== activeSpaceId) {
+        setActiveSpaceId(targetSpace.id);
+        void loadSpacePages(targetSpace.id);
+      }
+      setActivePageId(null);
+      setPageDetail(null);
+      setSection(nextSection === 'page' ? 'home' : nextSection);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [activeSpaceId, loadSpacePages, openPage, spaces]);
+
+  useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(timer);
@@ -277,6 +371,7 @@ export function App() {
   };
 
   const handleSelectSpace = async (spaceId: string) => {
+    nextNavModeRef.current = 'push';
     setActiveSpaceId(spaceId);
     const pages = await loadSpacePages(spaceId);
     if (pages[0]) {
@@ -443,6 +538,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  nextNavModeRef.current = 'push';
                   setSection(item.id);
                   setMobileMenuOpen(false);
                 }}

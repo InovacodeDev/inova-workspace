@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { apiFetch } from './components/api';
 import { AppShell } from './components/AppShell';
 import { AccountActivationView, SsoLoginView } from './components/AuthViews';
 import { BrandLogo } from './components/BrandLogo';
 import { CalendarView } from './components/CalendarView';
+import type { CalendarViewSnapshot } from './components/CalendarView';
 import { MailView } from './components/MailView';
+import type { MailViewFilterSnapshot } from './components/MailView';
+import {
+  loadInitialMailState,
+  parseMailUrlParams,
+  saveMailState,
+  syncMailUrl,
+} from './components/mailState';
 import { SettingsView } from './components/SettingsView';
 import type { SettingsTab } from './components/SettingsView';
 import {
@@ -35,19 +43,40 @@ interface ToastState {
 }
 
 export function App() {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isActivationRoute = pathname === '/activate';
+  const isSsoLoginRoute = pathname === '/sso/login';
+  const isPublicAuthRoute = isActivationRoute || isSsoLoginRoute;
+
+  const initialStateRef = useRef(isPublicAuthRoute ? null : loadInitialMailState());
+  const skipNextHistoryPushRef = useRef(true);
+  const nextNavModeRef = useRef<'replace' | 'push'>('replace');
+
   const [bootstrap, setBootstrap] = useState<WorkspaceBootstrap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<NavSection>(() => {
-    if (typeof window === 'undefined') return 'mail';
-    const param = new URLSearchParams(window.location.search).get('section');
-    if (param === 'calendar' || param === 'settings' || param === 'mail') {
-      return param;
-    }
-    return 'mail';
-  });
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance');
+  const [activeSection, setActiveSection] = useState<NavSection>(
+    () => initialStateRef.current?.state.section ?? 'mail',
+  );
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    () => initialStateRef.current?.state.settingsTab ?? 'appearance',
+  );
   const [unreadCount, setUnreadCount] = useState(0);
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => initialStateRef.current?.state.q ?? '');
+  const [mailViewState, setMailViewState] = useState<MailViewFilterSnapshot>(() => ({
+    folder: initialStateRef.current?.state.folder ?? 'inbox',
+    category: initialStateRef.current?.state.category ?? 'primary',
+    labelId: initialStateRef.current?.state.labelId ?? '',
+    unread: initialStateRef.current?.state.unread ?? false,
+    attachment: initialStateRef.current?.state.attachment ?? false,
+    threadId: initialStateRef.current?.state.threadId ?? '',
+  }));
+  const [mailSyncVersion, setMailSyncVersion] = useState(0);
+  const [calendarViewState, setCalendarViewState] = useState<CalendarViewSnapshot>(() => ({
+    viewMode: initialStateRef.current?.state.calView ?? 'week',
+    date: initialStateRef.current?.state.calDate ?? '',
+  }));
+  const [calendarSyncVersion, setCalendarSyncVersion] = useState(0);
+
   const [externalThreadId, setExternalThreadId] = useState<string | null>(null);
   const [composeToAddress, setComposeToAddress] = useState<string | null>(null);
   const [calendarFocusDate, setCalendarFocusDate] = useState<string | null>(null);
@@ -55,10 +84,6 @@ export function App() {
     getStoredThemePreference(),
   );
   const [toast, setToast] = useState<ToastState | null>(null);
-  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-  const isActivationRoute = pathname === '/activate';
-  const isSsoLoginRoute = pathname === '/sso/login';
-  const isPublicAuthRoute = isActivationRoute || isSsoLoginRoute;
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -97,6 +122,95 @@ export function App() {
     if (isPublicAuthRoute) return;
     document.title = unreadCount > 0 ? `(${unreadCount}) Inova Mail` : 'Inova Mail';
   }, [isPublicAuthRoute, unreadCount]);
+
+  useEffect(() => {
+    if (isPublicAuthRoute || !bootstrap) return;
+    const snapshot = {
+      section: activeSection,
+      q: searchQuery,
+      folder: mailViewState.folder,
+      category: mailViewState.category,
+      labelId: mailViewState.labelId,
+      unread: mailViewState.unread,
+      attachment: mailViewState.attachment,
+      threadId: mailViewState.threadId,
+      calView: calendarViewState.viewMode,
+      calDate: calendarViewState.date,
+      settingsTab,
+    };
+    saveMailState(snapshot);
+
+    const mode = skipNextHistoryPushRef.current ? 'replace' : nextNavModeRef.current;
+    skipNextHistoryPushRef.current = false;
+    nextNavModeRef.current = 'replace';
+    syncMailUrl(snapshot, mode);
+  }, [
+    activeSection,
+    bootstrap,
+    calendarViewState.date,
+    calendarViewState.viewMode,
+    isPublicAuthRoute,
+    mailViewState.attachment,
+    mailViewState.category,
+    mailViewState.folder,
+    mailViewState.labelId,
+    mailViewState.threadId,
+    mailViewState.unread,
+    searchQuery,
+    settingsTab,
+  ]);
+
+  useEffect(() => {
+    if (isPublicAuthRoute) return;
+    const handlePopState = () => {
+      const parsed = parseMailUrlParams(new URLSearchParams(window.location.search));
+      skipNextHistoryPushRef.current = true;
+      setActiveSection(parsed.section ?? 'mail');
+      setSearchQuery(parsed.q ?? '');
+      setSettingsTab(parsed.settingsTab ?? 'appearance');
+      setMailViewState({
+        folder: parsed.folder ?? 'inbox',
+        category: parsed.category ?? 'primary',
+        labelId: parsed.labelId ?? '',
+        unread: parsed.unread ?? false,
+        attachment: parsed.attachment ?? false,
+        threadId: parsed.threadId ?? '',
+      });
+      setMailSyncVersion((prev) => prev + 1);
+      setCalendarViewState({
+        viewMode: parsed.calView ?? 'week',
+        date: parsed.calDate ?? '',
+      });
+      setCalendarSyncVersion((prev) => prev + 1);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [isPublicAuthRoute]);
+
+  const handleMailViewChange = useCallback((next: MailViewFilterSnapshot) => {
+    setMailViewState((prev) => {
+      if (
+        prev.folder === next.folder &&
+        prev.category === next.category &&
+        prev.labelId === next.labelId &&
+        prev.unread === next.unread &&
+        prev.attachment === next.attachment &&
+        prev.threadId === next.threadId
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCalendarViewChange = useCallback((next: CalendarViewSnapshot) => {
+    setCalendarViewState((prev) => {
+      if (prev.viewMode === next.viewMode && prev.date === next.date) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     if (isPublicAuthRoute || !bootstrap || activeSection === 'mail') return;
@@ -225,9 +339,7 @@ export function App() {
       <AppShell
         activeSection={activeSection}
         onSelectSection={(section) => {
-          if (section === 'settings') {
-            setSettingsTab('appearance');
-          }
+          nextNavModeRef.current = 'push';
           setActiveSection(section);
         }}
         calendarEnabled={calendarEnabled}
@@ -264,8 +376,12 @@ export function App() {
             searchQuery={searchQuery}
             externalSelectedThreadId={externalThreadId}
             composeToAddress={composeToAddress}
+            initialViewState={mailViewState}
+            externalViewState={{ ...mailViewState, syncVersion: mailSyncVersion }}
+            onViewStateChange={handleMailViewChange}
             onClearExternalCompose={() => setComposeToAddress(null)}
             onOpenStorageSettings={() => {
+              nextNavModeRef.current = 'push';
               setSettingsTab('storage');
               setActiveSection('settings');
             }}
@@ -278,6 +394,9 @@ export function App() {
           <CalendarView
             settings={bootstrap.settings}
             focusDateIso={calendarFocusDate}
+            initialViewState={calendarViewState}
+            externalViewState={{ ...calendarViewState, syncVersion: calendarSyncVersion }}
+            onViewStateChange={handleCalendarViewChange}
             onShowToast={showToast}
           />
         )}
@@ -291,6 +410,10 @@ export function App() {
             domain={bootstrap.domain}
             teamDomain={bootstrap.teamDomain}
             localDev={bootstrap.localDev}
+            onTabChange={(tab) => {
+              nextNavModeRef.current = 'push';
+              setSettingsTab(tab);
+            }}
             onSaved={handleSettingsSaved}
             onStorageChanged={handleStorageChanged}
             onShowToast={showToast}

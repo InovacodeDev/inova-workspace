@@ -29,6 +29,10 @@ import type {
 interface GithubIntegrationViewProps {
   project: KanbanProjectItem;
   issues: KanbanIssueItem[];
+  kindFilter: 'all' | 'pull_request' | 'issue';
+  stateFilter: 'all' | 'open' | 'merged' | 'closed';
+  onKindFilterChange: (next: 'all' | 'pull_request' | 'issue') => void;
+  onStateFilterChange: (next: 'all' | 'open' | 'merged' | 'closed') => void;
   onOpenIssue: (issueId: string) => void;
   onRefreshProject: () => Promise<void>;
   onShowToast: (toast: ToastInput) => void;
@@ -49,6 +53,10 @@ function getGithubStateLabel(state: GithubLinkItem['state']): string {
 export function GithubIntegrationView({
   project,
   issues,
+  kindFilter,
+  stateFilter,
+  onKindFilterChange,
+  onStateFilterChange,
   onOpenIssue,
   onRefreshProject,
   onShowToast,
@@ -56,9 +64,6 @@ export function GithubIntegrationView({
   const [data, setData] = useState<ProjectGithubData | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-
-  const [kindFilter, setKindFilter] = useState<'all' | 'pull_request' | 'issue'>('all');
-  const [stateFilter, setStateFilter] = useState<'all' | 'open' | 'merged' | 'closed'>('all');
 
   const [repoModalOpen, setRepoModalOpen] = useState(false);
   const [repoInput, setRepoInput] = useState('');
@@ -407,7 +412,7 @@ export function GithubIntegrationView({
                   { value: 'pull_request', label: 'Pull Requests' },
                   { value: 'issue', label: 'Issues GitHub' },
                 ]}
-                onChange={setKindFilter}
+                onChange={onKindFilterChange}
               />
             </div>
             <div className="w-36">
@@ -419,7 +424,7 @@ export function GithubIntegrationView({
                   { value: 'merged', label: 'Merged' },
                   { value: 'closed', label: 'Fechados' },
                 ]}
-                onChange={setStateFilter}
+                onChange={onStateFilterChange}
               />
             </div>
             {project.canEdit && (

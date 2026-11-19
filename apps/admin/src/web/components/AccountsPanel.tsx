@@ -36,6 +36,10 @@ import type {
 interface AccountsPanelProps {
   domain: string;
   currentAdminId: string;
+  searchFilter: string;
+  statusFilter: StatusFilter;
+  onSearchFilterChange: (next: string) => void;
+  onStatusFilterChange: (next: StatusFilter) => void;
   onShowToast: (toast: ToastInput) => void;
 }
 
@@ -75,11 +79,17 @@ function getStatusBadge(status: AccountStatus): {
   }
 }
 
-export function AccountsPanel({ domain, currentAdminId, onShowToast }: AccountsPanelProps) {
+export function AccountsPanel({
+  domain,
+  currentAdminId,
+  searchFilter: search,
+  statusFilter,
+  onSearchFilterChange: setSearch,
+  onStatusFilterChange: setStatusFilter,
+  onShowToast,
+}: AccountsPanelProps) {
   const [accounts, setAccounts] = useState<AdminAccountItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');

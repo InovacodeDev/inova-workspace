@@ -49,6 +49,7 @@ interface SettingsViewProps {
   domain: string;
   teamDomain: string;
   localDev?: boolean;
+  onTabChange?: (tab: SettingsTab) => void;
   onSaved: (options: { user: WorkspaceUser; settings: UserSettingsData }) => void;
   onStorageChanged: (storage: StorageSummary) => void;
   onShowToast: (options: { text: string }) => void;
@@ -117,6 +118,7 @@ export function SettingsView({
   storage,
   domain,
   teamDomain,
+  onTabChange,
   onSaved,
   onStorageChanged,
   onShowToast,
@@ -258,7 +260,10 @@ export function SettingsView({
                     <button
                       type="button"
                       aria-current={active ? 'page' : undefined}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        onTabChange?.(item.id);
+                      }}
                       className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
                         active
                           ? 'bg-bg-selected font-semibold text-primary-subtle-text'
@@ -287,7 +292,10 @@ export function SettingsView({
                       <button
                         type="button"
                         aria-current={active ? 'page' : undefined}
-                        onClick={() => setActiveTab(item.id)}
+                        onClick={() => {
+                          setActiveTab(item.id);
+                          onTabChange?.(item.id);
+                        }}
                         className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
                           active
                             ? 'bg-bg-selected font-semibold text-primary-subtle-text'

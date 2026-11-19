@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ChartBar,
@@ -14,10 +14,18 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { AccountsPanel } from './components/AccountsPanel';
+import {
+  loadInitialAdminState,
+  parseAdminUrlParams,
+  saveAdminState,
+  syncAdminUrl,
+} from './components/adminState';
+import type { AccountStatusFilter } from './components/adminState';
 import { AiConnectorsPanel } from './components/AiConnectorsPanel';
 import { apiFetch } from './components/api';
 import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { AuditLogsPanel } from './components/AuditLogsPanel';
+import type { AuditFilterValues } from './components/AuditLogsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { FeaturesPanel } from './components/FeaturesPanel';
 import { OverviewPanel } from './components/OverviewPanel';
@@ -92,9 +100,28 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
 ];
 
 export function App() {
+  const initialStateRef = useRef(loadInitialAdminState());
+  const skipNextHistoryPushRef = useRef(true);
+  const nextNavModeRef = useRef<'replace' | 'push'>('replace');
+
   const [me, setMe] = useState<AdminMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<AdminSection>('overview');
+  const [activeSection, setActiveSection] = useState<AdminSection>(
+    () => initialStateRef.current.state.section,
+  );
+  const [accountsSearch, setAccountsSearch] = useState(
+    () => initialStateRef.current.state.accountsQ,
+  );
+  const [accountsStatusFilter, setAccountsStatusFilter] = useState<AccountStatusFilter>(
+    () => initialStateRef.current.state.accountsStatus,
+  );
+  const [auditFilters, setAuditFilters] = useState<AuditFilterValues>(() => ({
+    action: initialStateRef.current.state.auditAction,
+    actor: initialStateRef.current.state.auditActor,
+    target: initialStateRef.current.state.auditTarget,
+    status: initialStateRef.current.state.auditStatus,
+  }));
+  const [auditSyncVersion, setAuditSyncVersion] = useState(0);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getStoredThemePreference(),
@@ -144,6 +171,53 @@ export function App() {
     const timer = window.setTimeout(() => setToast(null), 4000);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  useEffect(() => {
+    if (!me) return;
+    const snapshot = {
+      section: activeSection,
+      accountsQ: accountsSearch,
+      accountsStatus: accountsStatusFilter,
+      auditAction: auditFilters.action,
+      auditActor: auditFilters.actor,
+      auditTarget: auditFilters.target,
+      auditStatus: auditFilters.status,
+    };
+    saveAdminState(snapshot);
+
+    const mode = skipNextHistoryPushRef.current ? 'replace' : nextNavModeRef.current;
+    skipNextHistoryPushRef.current = false;
+    nextNavModeRef.current = 'replace';
+    syncAdminUrl(snapshot, mode);
+  }, [
+    accountsSearch,
+    accountsStatusFilter,
+    activeSection,
+    auditFilters.action,
+    auditFilters.actor,
+    auditFilters.status,
+    auditFilters.target,
+    me,
+  ]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseAdminUrlParams(new URLSearchParams(window.location.search));
+      skipNextHistoryPushRef.current = true;
+      setActiveSection(parsed.section ?? 'overview');
+      setAccountsSearch(parsed.accountsQ ?? '');
+      setAccountsStatusFilter(parsed.accountsStatus ?? 'all');
+      setAuditFilters({
+        action: parsed.auditAction ?? '',
+        actor: parsed.auditActor ?? '',
+        target: parsed.auditTarget ?? '',
+        status: parsed.auditStatus ?? 'all',
+      });
+      setAuditSyncVersion((prev) => prev + 1);
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const effectiveTheme = resolveEffectiveTheme(themePreference);
 
@@ -208,7 +282,15 @@ export function App() {
         return <OverviewPanel onShowToast={showToast} />;
       case 'accounts':
         return (
-          <AccountsPanel domain={me.domain} currentAdminId={me.user.id} onShowToast={showToast} />
+          <AccountsPanel
+            domain={me.domain}
+            currentAdminId={me.user.id}
+            searchFilter={accountsSearch}
+            statusFilter={accountsStatusFilter}
+            onSearchFilterChange={setAccountsSearch}
+            onStatusFilterChange={setAccountsStatusFilter}
+            onShowToast={showToast}
+          />
         );
       case 'mailboxes':
         return <SharedMailboxesPanel domain={me.domain} onShowToast={showToast} />;
@@ -223,7 +305,14 @@ export function App() {
           <FeaturesPanel onShowToast={showToast} onFeaturesUpdated={() => void loadBootstrap()} />
         );
       case 'audit':
-        return <AuditLogsPanel onShowToast={showToast} />;
+        return (
+          <AuditLogsPanel
+            initialFilters={auditFilters}
+            externalFilters={{ ...auditFilters, syncVersion: auditSyncVersion }}
+            onFiltersChange={setAuditFilters}
+            onShowToast={showToast}
+          />
+        );
     }
   };
 
@@ -247,6 +336,7 @@ export function App() {
                 key={item.id}
                 type="button"
                 onClick={() => {
+                  nextNavModeRef.current = 'push';
                   setActiveSection(item.id);
                   setMobileMenuOpen(false);
                 }}

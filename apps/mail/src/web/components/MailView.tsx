@@ -54,6 +54,15 @@ import type {
   WorkspaceUser,
 } from './types';
 
+export interface MailViewFilterSnapshot {
+  folder: MailFolder;
+  category: MailCategory;
+  labelId: string;
+  unread: boolean;
+  attachment: boolean;
+  threadId: string;
+}
+
 interface MailViewProps {
   user: WorkspaceUser;
   settings: UserSettingsData;
@@ -61,6 +70,9 @@ interface MailViewProps {
   searchQuery: string;
   externalSelectedThreadId: string | null;
   composeToAddress: string | null;
+  initialViewState?: Partial<MailViewFilterSnapshot>;
+  externalViewState?: MailViewFilterSnapshot & { syncVersion: number };
+  onViewStateChange?: (snapshot: MailViewFilterSnapshot) => void;
   onClearExternalCompose: () => void;
   onOpenStorageSettings: () => void;
   onUnreadCountChange: (count: number) => void;
@@ -252,16 +264,27 @@ export function MailView({
   searchQuery,
   externalSelectedThreadId,
   composeToAddress,
+  initialViewState,
+  externalViewState,
+  onViewStateChange,
   onClearExternalCompose,
   onOpenStorageSettings,
   onUnreadCountChange,
   onShowToast,
 }: MailViewProps) {
-  const [activeFolder, setActiveFolder] = useState<MailFolder>('inbox');
-  const [activeCategory, setActiveCategory] = useState<MailCategory>('primary');
-  const [activeLabelId, setActiveLabelId] = useState<string | null>(null);
-  const [filterUnread, setFilterUnread] = useState(false);
-  const [filterAttachment, setFilterAttachment] = useState(false);
+  const [activeFolder, setActiveFolder] = useState<MailFolder>(
+    () => initialViewState?.folder ?? 'inbox',
+  );
+  const [activeCategory, setActiveCategory] = useState<MailCategory>(
+    () => initialViewState?.category ?? 'primary',
+  );
+  const [activeLabelId, setActiveLabelId] = useState<string | null>(
+    () => initialViewState?.labelId || null,
+  );
+  const [filterUnread, setFilterUnread] = useState(() => initialViewState?.unread ?? false);
+  const [filterAttachment, setFilterAttachment] = useState(
+    () => initialViewState?.attachment ?? false,
+  );
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
 
   const [threadsList, setThreadsList] = useState<ThreadSummary[]>([]);
@@ -277,7 +300,9 @@ export function MailView({
   const [labelsList, setLabelsList] = useState<LabelItem[]>([]);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(
+    () => initialViewState?.threadId || null,
+  );
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [collapsedMessageIds, setCollapsedMessageIds] = useState<string[]>([]);
@@ -479,6 +504,37 @@ export function MailView({
       window.removeEventListener('focus', pollIfVisible);
     };
   }, [fetchThreads]);
+
+  useEffect(() => {
+    if (!externalViewState || externalViewState.syncVersion === 0) return;
+    queueMicrotask(() => {
+      setActiveFolder(externalViewState.folder);
+      setActiveCategory(externalViewState.category);
+      setActiveLabelId(externalViewState.labelId || null);
+      setFilterUnread(externalViewState.unread);
+      setFilterAttachment(externalViewState.attachment);
+      setSelectedThreadId(externalViewState.threadId || null);
+    });
+  }, [externalViewState]);
+
+  useEffect(() => {
+    onViewStateChange?.({
+      folder: activeFolder,
+      category: activeCategory,
+      labelId: activeLabelId ?? '',
+      unread: filterUnread,
+      attachment: filterAttachment,
+      threadId: selectedThreadId ?? '',
+    });
+  }, [
+    activeCategory,
+    activeFolder,
+    activeLabelId,
+    filterAttachment,
+    filterUnread,
+    onViewStateChange,
+    selectedThreadId,
+  ]);
 
   useEffect(() => {
     if (externalSelectedThreadId) {

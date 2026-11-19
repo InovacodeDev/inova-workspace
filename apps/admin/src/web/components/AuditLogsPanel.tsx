@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ClipboardText, Funnel, MagnifyingGlass } from '@phosphor-icons/react';
 import { apiFetch } from './api';
@@ -6,18 +6,21 @@ import { formatDateTime } from './theme';
 import { Button, LabelChip, SelectField, TextField } from './UiPrimitives';
 import type { AuditLogItem, AuditLogsResponse, AuditStatus, ToastInput } from './types';
 
-interface AuditLogsPanelProps {
-  onShowToast: (toast: ToastInput) => void;
-}
-
-type StatusFilter = 'all' | AuditStatus;
-
-interface AuditFilterValues {
+export interface AuditFilterValues {
   action: string;
   actor: string;
   target: string;
   status: StatusFilter;
 }
+
+interface AuditLogsPanelProps {
+  initialFilters?: AuditFilterValues;
+  externalFilters?: AuditFilterValues & { syncVersion: number };
+  onFiltersChange?: (filters: AuditFilterValues) => void;
+  onShowToast: (toast: ToastInput) => void;
+}
+
+type StatusFilter = 'all' | AuditStatus;
 
 const EMPTY_FILTERS: AuditFilterValues = {
   action: '',
@@ -53,9 +56,15 @@ function buildAuditQuery(options: { filters: AuditFilterValues; before: string |
   return params.toString();
 }
 
-export function AuditLogsPanel({ onShowToast }: AuditLogsPanelProps) {
-  const [draftFilters, setDraftFilters] = useState<AuditFilterValues>(EMPTY_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<AuditFilterValues>(EMPTY_FILTERS);
+export function AuditLogsPanel({
+  initialFilters = EMPTY_FILTERS,
+  externalFilters,
+  onFiltersChange,
+  onShowToast,
+}: AuditLogsPanelProps) {
+  const [draftFilters, setDraftFilters] = useState<AuditFilterValues>(initialFilters);
+  const [appliedFilters, setAppliedFilters] = useState<AuditFilterValues>(initialFilters);
+  const initialFiltersRef = useRef(initialFilters);
   const [logs, setLogs] = useState<AuditLogItem[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -89,19 +98,36 @@ export function AuditLogsPanel({ onShowToast }: AuditLogsPanelProps) {
 
   useEffect(() => {
     queueMicrotask(() => {
-      void fetchLogs({ filters: EMPTY_FILTERS, before: null, append: false });
+      void fetchLogs({ filters: initialFiltersRef.current, before: null, append: false });
     });
   }, [fetchLogs]);
+
+  useEffect(() => {
+    if (!externalFilters || externalFilters.syncVersion === 0) return;
+    const next: AuditFilterValues = {
+      action: externalFilters.action,
+      actor: externalFilters.actor,
+      target: externalFilters.target,
+      status: externalFilters.status,
+    };
+    queueMicrotask(() => {
+      setDraftFilters(next);
+      setAppliedFilters(next);
+      void fetchLogs({ filters: next, before: null, append: false });
+    });
+  }, [externalFilters, fetchLogs]);
 
   const handleApplyFilters = (event: FormEvent) => {
     event.preventDefault();
     setAppliedFilters(draftFilters);
+    onFiltersChange?.(draftFilters);
     void fetchLogs({ filters: draftFilters, before: null, append: false });
   };
 
   const handleClearFilters = () => {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
+    onFiltersChange?.(EMPTY_FILTERS);
     void fetchLogs({ filters: EMPTY_FILTERS, before: null, append: false });
   };
 

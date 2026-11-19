@@ -16,6 +16,12 @@ interface BoardViewProps {
   project: KanbanProjectItem;
   issues: KanbanIssueItem[];
   currentUserId: string;
+  scopeFilter: 'all' | 'active_sprint';
+  onlyMine: boolean;
+  epicFilter: string;
+  onScopeFilterChange: (next: 'all' | 'active_sprint') => void;
+  onOnlyMineChange: (next: boolean) => void;
+  onEpicFilterChange: (next: string) => void;
   onMoveIssue: (issueId: string, nextStatus: IssueStatus) => Promise<void>;
   onOpenIssue: (issueId: string) => void;
   onOpenCreateIssue: (defaultStatus: IssueStatus) => void;
@@ -25,20 +31,25 @@ export function BoardView({
   project,
   issues,
   currentUserId,
+  scopeFilter,
+  onlyMine,
+  epicFilter,
+  onScopeFilterChange,
+  onOnlyMineChange,
+  onEpicFilterChange,
   onMoveIssue,
   onOpenIssue,
   onOpenCreateIssue,
 }: BoardViewProps) {
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'active_sprint'>(
-    project.activeSprint ? 'active_sprint' : 'all',
-  );
-  const [onlyMine, setOnlyMine] = useState(false);
-  const [epicFilter, setEpicFilter] = useState('');
   const [draggingIssueId, setDraggingIssueId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<IssueStatus | null>(null);
   const [busyIssueId, setBusyIssueId] = useState<string | null>(null);
 
   const epics = issues.filter((item) => item.type === 'epic');
+  const resolvedEpicId =
+    epics.find(
+      (ep) => ep.id === epicFilter || ep.issueKey.toLowerCase() === epicFilter.toLowerCase(),
+    )?.id ?? '';
   const epicOptions = [
     { value: '', label: 'Todos os épicos' },
     ...epics.map((ep) => ({ value: ep.id, label: `${ep.issueKey} — ${ep.title}` })),
@@ -49,7 +60,9 @@ export function BoardView({
       if (issue.sprintId !== project.activeSprint.id) return false;
     }
     if (onlyMine && issue.assigneeId !== currentUserId) return false;
-    if (epicFilter && issue.parentId !== epicFilter && issue.id !== epicFilter) return false;
+    if (resolvedEpicId && issue.parentId !== resolvedEpicId && issue.id !== resolvedEpicId) {
+      return false;
+    }
     return true;
   });
 
@@ -91,7 +104,7 @@ export function BoardView({
               size="sm"
               variant={scopeFilter === 'active_sprint' ? 'tonal' : 'ghost'}
               onClick={() =>
-                setScopeFilter((prev) => (prev === 'active_sprint' ? 'all' : 'active_sprint'))
+                onScopeFilterChange(scopeFilter === 'active_sprint' ? 'all' : 'active_sprint')
               }
             >
               <span>
@@ -104,7 +117,7 @@ export function BoardView({
           <Button
             size="sm"
             variant={onlyMine ? 'tonal' : 'ghost'}
-            onClick={() => setOnlyMine((prev) => !prev)}
+            onClick={() => onOnlyMineChange(!onlyMine)}
           >
             <User size={15} />
             <span>Apenas minhas</span>
@@ -113,9 +126,9 @@ export function BoardView({
             <div className="w-60">
               <SelectField
                 size="sm"
-                value={epicFilter}
+                value={resolvedEpicId}
                 options={epicOptions}
-                onChange={setEpicFilter}
+                onChange={onEpicFilterChange}
               />
             </div>
           )}
