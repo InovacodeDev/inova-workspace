@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch } from './components/api';
 import { AppShell } from './components/AppShell';
 import { AccountActivationView, SsoLoginView } from './components/AuthViews';
 import { BrandLogo } from './components/BrandLogo';
 import { CalendarView } from './components/CalendarView';
 import { MailView } from './components/MailView';
+import {
+  DEFAULT_MAIL_NAV,
+  formatLocalIsoDate,
+  parseMailNavFromSearch,
+  persistMailNav,
+  readMailNavFromWindow,
+} from './components/navigation';
+import type { MailNavState } from './components/navigation';
 import { SettingsView } from './components/SettingsView';
 import type { SettingsTab } from './components/SettingsView';
 import {
@@ -14,6 +22,9 @@ import {
 } from './components/theme';
 import { ToastBanner } from './components/UiPrimitives';
 import type {
+  CalendarViewMode,
+  MailCategory,
+  MailFolder,
   NavSection,
   StorageSummary,
   ThemePreference,
@@ -35,17 +46,17 @@ interface ToastState {
 }
 
 export function App() {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const isActivationRoute = pathname === '/activate';
+  const isSsoLoginRoute = pathname === '/sso/login';
+  const isPublicAuthRoute = isActivationRoute || isSsoLoginRoute;
+
   const [bootstrap, setBootstrap] = useState<WorkspaceBootstrap | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<NavSection>(() => {
-    if (typeof window === 'undefined') return 'mail';
-    const param = new URLSearchParams(window.location.search).get('section');
-    if (param === 'calendar' || param === 'settings' || param === 'mail') {
-      return param;
-    }
-    return 'mail';
-  });
-  const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance');
+  const [navState, setNavState] = useState<MailNavState>(() =>
+    isPublicAuthRoute ? { ...DEFAULT_MAIL_NAV } : readMailNavFromWindow(),
+  );
+  const navStateRef = useRef<MailNavState>(navState);
   const [unreadCount, setUnreadCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [externalThreadId, setExternalThreadId] = useState<string | null>(null);
@@ -55,10 +66,85 @@ export function App() {
     getStoredThemePreference(),
   );
   const [toast, setToast] = useState<ToastState | null>(null);
-  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-  const isActivationRoute = pathname === '/activate';
-  const isSsoLoginRoute = pathname === '/sso/login';
-  const isPublicAuthRoute = isActivationRoute || isSsoLoginRoute;
+
+  const activeSection = navState.section;
+  const settingsTab = navState.settingsTab;
+
+  const updateNavState = useCallback(
+    (
+      updater: (prev: MailNavState) => MailNavState,
+      mode: 'push' | 'replace' | 'storage-only' = 'push',
+    ) => {
+      const next = updater(navStateRef.current);
+      navStateRef.current = next;
+      setNavState(next);
+      if (!isPublicAuthRoute) {
+        persistMailNav(next, mode);
+      }
+    },
+    [isPublicAuthRoute],
+  );
+
+  const mailNavSlice = useMemo(
+    () => ({
+      folder: navState.folder,
+      category: navState.category,
+      labelId: navState.labelId,
+      threadId: navState.threadId,
+    }),
+    [navState.category, navState.folder, navState.labelId, navState.threadId],
+  );
+
+  const handleMailNavChange = useCallback(
+    (
+      next: {
+        folder: MailFolder;
+        category: MailCategory;
+        labelId: string | null;
+        threadId: string | null;
+      },
+      mode: 'push' | 'replace',
+    ) => {
+      updateNavState(
+        (prev) => ({
+          ...prev,
+          folder: next.folder,
+          category: next.category,
+          labelId: next.labelId,
+          threadId: next.threadId,
+        }),
+        mode,
+      );
+    },
+    [updateNavState],
+  );
+
+  const handleCalendarNavChange = useCallback(
+    (next: { viewMode: CalendarViewMode; dateIso: string }) => {
+      if (
+        navStateRef.current.calendarView === next.viewMode &&
+        navStateRef.current.calendarDate === next.dateIso
+      ) {
+        return;
+      }
+      updateNavState(
+        (prev) => ({
+          ...prev,
+          calendarView: next.viewMode,
+          calendarDate: next.dateIso,
+        }),
+        'replace',
+      );
+    },
+    [updateNavState],
+  );
+
+  const handleSettingsTabChange = useCallback(
+    (tab: SettingsTab) => {
+      updateNavState((prev) => ({ ...prev, settingsTab: tab }), 'push');
+    },
+    [updateNavState],
+  );
 
   const loadWorkspace = useCallback(async () => {
     try {
@@ -67,10 +153,18 @@ export function App() {
       const effectivePref = data.settings.theme ?? getStoredThemePreference();
       setThemePreference(effectivePref);
       applyThemePreference(effectivePref);
+      const isCalendarAllowed = data.enabledFeatures
+        ? data.enabledFeatures.includes('calendar')
+        : true;
+      if (!isCalendarAllowed && navStateRef.current.section === 'calendar') {
+        updateNavState((prev) => ({ ...prev, section: 'mail' }), 'replace');
+      } else {
+        persistMailNav(navStateRef.current, 'replace');
+      }
     } catch (error: unknown) {
       setLoadError(error instanceof Error ? error.message : 'Falha ao carregar o Inova Mail.');
     }
-  }, []);
+  }, [updateNavState]);
 
   useEffect(() => {
     if (isPublicAuthRoute) {
@@ -81,6 +175,23 @@ export function App() {
       void loadWorkspace();
     });
   }, [isPublicAuthRoute, loadWorkspace]);
+
+  useEffect(() => {
+    if (isPublicAuthRoute) return;
+    const handlePopState = () => {
+      const next = parseMailNavFromSearch(window.location.search) ?? { ...DEFAULT_MAIL_NAV };
+      const isCalendarAllowed = bootstrap?.enabledFeatures
+        ? bootstrap.enabledFeatures.includes('calendar')
+        : true;
+      const sanitized: MailNavState =
+        !isCalendarAllowed && next.section === 'calendar' ? { ...next, section: 'mail' } : next;
+      navStateRef.current = sanitized;
+      setNavState(sanitized);
+      persistMailNav(sanitized, 'storage-only');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [bootstrap?.enabledFeatures, isPublicAuthRoute]);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -224,11 +335,14 @@ export function App() {
     <>
       <AppShell
         activeSection={activeSection}
-        onSelectSection={(section) => {
-          if (section === 'settings') {
-            setSettingsTab('appearance');
-          }
-          setActiveSection(section);
+        onSelectSection={(section: NavSection) => {
+          updateNavState(
+            (prev) => ({
+              ...prev,
+              section,
+            }),
+            'push',
+          );
         }}
         calendarEnabled={calendarEnabled}
         user={bootstrap.user}
@@ -242,16 +356,23 @@ export function App() {
         searchQuery={searchQuery}
         onSearchQueryChange={setSearchQuery}
         onSelectSearchThread={(threadId) => {
-          setActiveSection('mail');
+          updateNavState((prev) => ({ ...prev, section: 'mail', threadId }), 'push');
           setExternalThreadId(threadId);
         }}
         onComposeTo={(email) => {
-          setActiveSection('mail');
+          updateNavState((prev) => ({ ...prev, section: 'mail' }), 'push');
           setComposeToAddress(email);
         }}
         onSelectSearchEvent={(startsAt) => {
           if (!calendarEnabled) return;
-          setActiveSection('calendar');
+          const parsed = new Date(startsAt);
+          const dateIso = !Number.isNaN(parsed.getTime())
+            ? formatLocalIsoDate(parsed)
+            : navStateRef.current.calendarDate;
+          updateNavState(
+            (prev) => ({ ...prev, section: 'calendar', calendarDate: dateIso }),
+            'push',
+          );
           setCalendarFocusDate(startsAt);
         }}
         sidebar={null}
@@ -262,12 +383,16 @@ export function App() {
             settings={bootstrap.settings}
             storage={bootstrap.storage}
             searchQuery={searchQuery}
+            initialNav={mailNavSlice}
+            onNavChange={handleMailNavChange}
             externalSelectedThreadId={externalThreadId}
             composeToAddress={composeToAddress}
             onClearExternalCompose={() => setComposeToAddress(null)}
             onOpenStorageSettings={() => {
-              setSettingsTab('storage');
-              setActiveSection('settings');
+              updateNavState(
+                (prev) => ({ ...prev, section: 'settings', settingsTab: 'storage' }),
+                'push',
+              );
             }}
             onUnreadCountChange={setUnreadCount}
             onShowToast={showToast}
@@ -278,6 +403,9 @@ export function App() {
           <CalendarView
             settings={bootstrap.settings}
             focusDateIso={calendarFocusDate}
+            initialViewMode={navState.calendarView}
+            initialDateIso={navState.calendarDate}
+            onNavChange={handleCalendarNavChange}
             onShowToast={showToast}
           />
         )}
@@ -285,6 +413,7 @@ export function App() {
         {activeSection === 'settings' && (
           <SettingsView
             initialTab={settingsTab}
+            onTabChange={handleSettingsTabChange}
             user={bootstrap.user}
             settings={bootstrap.settings}
             storage={bootstrap.storage}

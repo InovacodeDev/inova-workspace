@@ -29,6 +29,7 @@ import type {
 interface GithubIntegrationViewProps {
   project: KanbanProjectItem;
   issues: KanbanIssueItem[];
+  pollTick?: number;
   onOpenIssue: (issueId: string) => void;
   onRefreshProject: () => Promise<void>;
   onShowToast: (toast: ToastInput) => void;
@@ -49,6 +50,7 @@ function getGithubStateLabel(state: GithubLinkItem['state']): string {
 export function GithubIntegrationView({
   project,
   issues,
+  pollTick = 0,
   onOpenIssue,
   onRefreshProject,
   onShowToast,
@@ -77,28 +79,43 @@ export function GithubIntegrationView({
   const [itemIssueId, setItemIssueId] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const loadGithub = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<ProjectGithubData>(`/api/v1/projects/${project.id}/github`);
-      setData(res);
-      setConnectionIdInput((prev) => prev || res.connections[0]?.id || '');
-      setItemRepo((prev) => prev || res.repos[0]?.repoFullName || '');
-    } catch (err: unknown) {
-      onShowToast({
-        text: err instanceof Error ? err.message : 'Erro ao carregar dados do GitHub.',
-        tone: 'error',
-      });
-    } finally {
-      setLoading(false);
-    }
-  }, [onShowToast, project.id]);
+  const loadGithub = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const res = await apiFetch<ProjectGithubData>(`/api/v1/projects/${project.id}/github`);
+        setData(res);
+        setConnectionIdInput((prev) => prev || res.connections[0]?.id || '');
+        setItemRepo((prev) => prev || res.repos[0]?.repoFullName || '');
+      } catch (err: unknown) {
+        if (!silent) {
+          onShowToast({
+            text: err instanceof Error ? err.message : 'Erro ao carregar dados do GitHub.',
+            tone: 'error',
+          });
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [onShowToast, project.id],
+  );
 
   useEffect(() => {
     queueMicrotask(() => {
       void loadGithub();
     });
   }, [loadGithub]);
+
+  useEffect(() => {
+    if (pollTick === 0) return;
+    void loadGithub({ silent: true });
+  }, [loadGithub, pollTick]);
 
   const handleAddRepo = async (event: FormEvent) => {
     event.preventDefault();

@@ -54,11 +54,20 @@ import type {
   WorkspaceUser,
 } from './types';
 
+interface MailNavSlice {
+  folder: MailFolder;
+  category: MailCategory;
+  labelId: string | null;
+  threadId: string | null;
+}
+
 interface MailViewProps {
   user: WorkspaceUser;
   settings: UserSettingsData;
   storage: StorageSummary;
   searchQuery: string;
+  initialNav?: MailNavSlice;
+  onNavChange?: (next: MailNavSlice, mode: 'push' | 'replace') => void;
   externalSelectedThreadId: string | null;
   composeToAddress: string | null;
   onClearExternalCompose: () => void;
@@ -250,6 +259,8 @@ export function MailView({
   settings,
   storage,
   searchQuery,
+  initialNav,
+  onNavChange,
   externalSelectedThreadId,
   composeToAddress,
   onClearExternalCompose,
@@ -257,9 +268,11 @@ export function MailView({
   onUnreadCountChange,
   onShowToast,
 }: MailViewProps) {
-  const [activeFolder, setActiveFolder] = useState<MailFolder>('inbox');
-  const [activeCategory, setActiveCategory] = useState<MailCategory>('primary');
-  const [activeLabelId, setActiveLabelId] = useState<string | null>(null);
+  const [activeFolder, setActiveFolder] = useState<MailFolder>(initialNav?.folder ?? 'inbox');
+  const [activeCategory, setActiveCategory] = useState<MailCategory>(
+    initialNav?.category ?? 'primary',
+  );
+  const [activeLabelId, setActiveLabelId] = useState<string | null>(initialNav?.labelId ?? null);
   const [filterUnread, setFilterUnread] = useState(false);
   const [filterAttachment, setFilterAttachment] = useState(false);
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -277,7 +290,9 @@ export function MailView({
   const [labelsList, setLabelsList] = useState<LabelItem[]>([]);
   const [loadingList, setLoadingList] = useState(true);
 
-  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
+  const [selectedThreadId, setSelectedThreadId] = useState<string | null>(
+    initialNav?.threadId ?? null,
+  );
   const [detail, setDetail] = useState<ThreadDetailResponse | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [collapsedMessageIds, setCollapsedMessageIds] = useState<string[]>([]);
@@ -299,12 +314,46 @@ export function MailView({
   const [composeError, setComposeError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
-  const selectedThreadIdRef = useRef<string | null>(null);
+  const selectedThreadIdRef = useRef<string | null>(initialNav?.threadId ?? null);
   const detailRef = useRef<ThreadDetailResponse | null>(null);
   const syncInFlightRef = useRef(false);
   const lastSyncAtRef = useRef(0);
   const knownInboxUnreadRef = useRef<number | null>(null);
   const knownTopThreadIdRef = useRef<string | null>(null);
+  const pendingNavModeRef = useRef<'push' | 'replace'>('replace');
+  const lastNavKeyRef = useRef(
+    `${initialNav?.folder ?? 'inbox'}|${initialNav?.category ?? 'primary'}|${initialNav?.labelId ?? ''}|${initialNav?.threadId ?? ''}`,
+  );
+
+  useEffect(() => {
+    if (!initialNav) return;
+    const incomingKey = `${initialNav.folder}|${initialNav.category}|${initialNav.labelId ?? ''}|${initialNav.threadId ?? ''}`;
+    if (incomingKey === lastNavKeyRef.current) return;
+    lastNavKeyRef.current = incomingKey;
+    queueMicrotask(() => {
+      setActiveFolder(initialNav.folder);
+      setActiveCategory(initialNav.category);
+      setActiveLabelId(initialNav.labelId);
+      setSelectedThreadId(initialNav.threadId);
+    });
+  }, [initialNav]);
+
+  useEffect(() => {
+    const nextKey = `${activeFolder}|${activeCategory}|${activeLabelId ?? ''}|${selectedThreadId ?? ''}`;
+    if (nextKey === lastNavKeyRef.current) return;
+    lastNavKeyRef.current = nextKey;
+    const mode = pendingNavModeRef.current;
+    pendingNavModeRef.current = 'replace';
+    onNavChange?.(
+      {
+        folder: activeFolder,
+        category: activeCategory,
+        labelId: activeLabelId,
+        threadId: selectedThreadId,
+      },
+      mode,
+    );
+  }, [activeCategory, activeFolder, activeLabelId, onNavChange, selectedThreadId]);
 
   useEffect(() => {
     selectedThreadIdRef.current = selectedThreadId;
@@ -408,11 +457,16 @@ export function MailView({
         setThreadsList(data.threads);
         setCounts(data.counts);
         setLabelsList(data.labels);
+        if (activeLabelId && !data.labels.some((item) => item.id === activeLabelId)) {
+          pendingNavModeRef.current = 'replace';
+          setActiveLabelId(null);
+        }
         onUnreadCountChange(data.counts.inboxUnread);
         setSelectedThreadId((prev) => {
           if (prev && data.threads.some((item) => item.id === prev)) {
             return prev;
           }
+          pendingNavModeRef.current = 'replace';
           return data.threads[0]?.id ?? null;
         });
 
@@ -805,6 +859,7 @@ export function MailView({
                     type="button"
                     aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
+                      pendingNavModeRef.current = 'push';
                       setActiveLabelId(null);
                       setActiveFolder(item.id);
                     }}
@@ -898,7 +953,10 @@ export function MailView({
                   <li key={label.id} className="group flex items-center">
                     <button
                       type="button"
-                      onClick={() => setActiveLabelId(label.id)}
+                      onClick={() => {
+                        pendingNavModeRef.current = 'push';
+                        setActiveLabelId(label.id);
+                      }}
                       className={`flex h-9 flex-1 cursor-pointer items-center justify-between rounded-[10px] px-2.5 text-[14px] font-medium transition-colors ${
                         isActive
                           ? 'bg-bg-selected text-primary-subtle-text'
@@ -1019,7 +1077,10 @@ export function MailView({
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setActiveCategory(tab.id)}
+                  onClick={() => {
+                    pendingNavModeRef.current = 'push';
+                    setActiveCategory(tab.id);
+                  }}
                   className={`flex h-10 cursor-pointer items-center justify-center gap-1.5 border-b-2 text-[13px] transition-colors ${
                     active
                       ? 'border-primary-fill font-semibold text-text-primary'
@@ -1083,11 +1144,13 @@ export function MailView({
                       },
                     );
                   }
+                  pendingNavModeRef.current = 'push';
                   setSelectedThreadId(thread.id);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
+                    pendingNavModeRef.current = 'push';
                     setSelectedThreadId(thread.id);
                   }
                 }}
@@ -1366,7 +1429,10 @@ export function MailView({
               disabled={selectedIndex <= 0}
               onClick={() => {
                 const prev = threadsList[selectedIndex - 1];
-                if (prev) setSelectedThreadId(prev.id);
+                if (prev) {
+                  pendingNavModeRef.current = 'push';
+                  setSelectedThreadId(prev.id);
+                }
               }}
             >
               <CaretLeft size={16} />
@@ -1377,7 +1443,10 @@ export function MailView({
               disabled={selectedIndex < 0 || selectedIndex >= threadsList.length - 1}
               onClick={() => {
                 const next = threadsList[selectedIndex + 1];
-                if (next) setSelectedThreadId(next.id);
+                if (next) {
+                  pendingNavModeRef.current = 'push';
+                  setSelectedThreadId(next.id);
+                }
               }}
             >
               <CaretRight size={16} />

@@ -43,6 +43,7 @@ export type SettingsTab =
 
 interface SettingsViewProps {
   initialTab?: SettingsTab;
+  onTabChange?: (tab: SettingsTab) => void;
   user: WorkspaceUser;
   settings: UserSettingsData;
   storage: StorageSummary;
@@ -112,6 +113,7 @@ const REMINDER_OPTIONS = [
 
 export function SettingsView({
   initialTab = 'appearance',
+  onTabChange,
   user,
   settings,
   storage,
@@ -148,6 +150,11 @@ export function SettingsView({
     draftName !== user.name ||
     draftRecovery !== (user.recoveryEmail ?? '') ||
     JSON.stringify(draftSettings) !== JSON.stringify(settings);
+
+  const handleSelectTab = (tab: SettingsTab) => {
+    setActiveTab(tab);
+    onTabChange?.(tab);
+  };
 
   const handleThemeSelect = (theme: ThemePreference) => {
     setDraftSettings((prev) => ({ ...prev, theme }));
@@ -258,7 +265,7 @@ export function SettingsView({
                     <button
                       type="button"
                       aria-current={active ? 'page' : undefined}
-                      onClick={() => setActiveTab(item.id)}
+                      onClick={() => handleSelectTab(item.id)}
                       className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
                         active
                           ? 'bg-bg-selected font-semibold text-primary-subtle-text'
@@ -287,7 +294,7 @@ export function SettingsView({
                       <button
                         type="button"
                         aria-current={active ? 'page' : undefined}
-                        onClick={() => setActiveTab(item.id)}
+                        onClick={() => handleSelectTab(item.id)}
                         className={`flex h-9 w-full cursor-pointer items-center gap-3 rounded-[10px] px-2.5 text-[14px] transition-colors ${
                           active
                             ? 'bg-bg-selected font-semibold text-primary-subtle-text'

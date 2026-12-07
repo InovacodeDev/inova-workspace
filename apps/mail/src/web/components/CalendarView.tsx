@@ -16,6 +16,7 @@ import {
 } from '@phosphor-icons/react';
 import { apiFetch } from './api';
 import { SidebarPortal } from './AppShell';
+import { formatLocalIsoDate, parseLocalIsoDate } from './navigation';
 import {
   Avatar,
   Button,
@@ -39,6 +40,9 @@ import type {
 interface CalendarViewProps {
   settings: UserSettingsData;
   focusDateIso: string | null;
+  initialViewMode?: CalendarViewMode;
+  initialDateIso?: string | null;
+  onNavChange?: (next: { viewMode: CalendarViewMode; dateIso: string }) => void;
   onShowToast: (options: { text: string }) => void;
 }
 
@@ -124,9 +128,18 @@ function isSameCalendarDay(a: Date, b: Date): boolean {
   );
 }
 
-export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarViewProps) {
-  const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
-  const [viewMode, setViewMode] = useState<CalendarViewMode>('week');
+export function CalendarView({
+  settings,
+  focusDateIso,
+  initialViewMode = 'week',
+  initialDateIso = null,
+  onNavChange,
+  onShowToast,
+}: CalendarViewProps) {
+  const [anchorDate, setAnchorDate] = useState<Date>(
+    () => parseLocalIsoDate(initialDateIso) ?? new Date(),
+  );
+  const [viewMode, setViewMode] = useState<CalendarViewMode>(initialViewMode);
   const [calendarsList, setCalendarsList] = useState<CalendarItem[]>([]);
   const [eventsList, setEventsList] = useState<CalendarEventItem[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventItem | null>(null);
@@ -152,6 +165,18 @@ export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarVi
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    const parsed = parseLocalIsoDate(initialDateIso);
+    queueMicrotask(() => {
+      setViewMode(initialViewMode);
+      if (parsed) {
+        setAnchorDate((prev) =>
+          formatLocalIsoDate(prev) === formatLocalIsoDate(parsed) ? prev : parsed,
+        );
+      }
+    });
+  }, [initialDateIso, initialViewMode]);
+
+  useEffect(() => {
     if (focusDateIso) {
       queueMicrotask(() => {
         const parsed = new Date(focusDateIso);
@@ -161,6 +186,13 @@ export function CalendarView({ settings, focusDateIso, onShowToast }: CalendarVi
       });
     }
   }, [focusDateIso]);
+
+  useEffect(() => {
+    onNavChange?.({
+      viewMode,
+      dateIso: formatLocalIsoDate(anchorDate),
+    });
+  }, [anchorDate, onNavChange, viewMode]);
 
   const dateRange = useMemo(() => {
     if (viewMode === 'day') {

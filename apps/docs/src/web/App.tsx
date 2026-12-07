@@ -21,6 +21,14 @@ import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { BrandLogo } from './components/BrandLogo';
 import { HomeDashboardView } from './components/HomeDashboardView';
 import { DocIcon } from './components/MarkdownRenderer';
+import {
+  DOCS_POLL_INTERVAL_MS,
+  parseDocsNavFromSearch,
+  persistDocsNav,
+  readDocsNavFromWindow,
+  shouldApplyPolledPageDetail,
+  shouldRunSilentPoll,
+} from './components/navigation';
 import { PageEditorAndViewer } from './components/PageEditorAndViewer';
 import { ProfileMenu } from './components/ProfileMenu';
 import {
@@ -76,18 +84,27 @@ function buildPageTree(pages: DocPageItem[]): PageTreeNode[] {
 }
 
 export function App() {
+  const initialNav = useRef(readDocsNavFromWindow());
   const [me, setMe] = useState<DocsMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [section, setSection] = useState<DocsSection>('home');
+  const [section, setSection] = useState<DocsSection>(initialNav.current.section);
   const [spaces, setSpaces] = useState<DocSpaceItem[]>([]);
   const [workspaceUsers, setWorkspaceUsers] = useState<UserSummary[]>([]);
   const [templates, setTemplates] = useState<DocTemplateItem[]>([]);
   const [overview, setOverview] = useState<DocsOverviewResponse | null>(null);
-  const [activeSpaceId, setActiveSpaceId] = useState('');
+  const [activeSpaceId, setActiveSpaceId] = useState(initialNav.current.spaceId);
   const [spacePages, setSpacePages] = useState<DocPageItem[]>([]);
-  const [activePageId, setActivePageId] = useState<string | null>(null);
+  const [activePageId, setActivePageId] = useState<string | null>(initialNav.current.pageId);
   const [pageDetail, setPageDetail] = useState<DocPageDetailResponse | null>(null);
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+
+  const sectionRef = useRef<DocsSection>(initialNav.current.section);
+  const activeSpaceIdRef = useRef<string>(initialNav.current.spaceId);
+  const activePageIdRef = useRef<string | null>(initialNav.current.pageId);
+  const pageDetailRef = useRef<DocPageDetailResponse | null>(null);
+  const isEditingPageRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
 
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [loadingPage, setLoadingPage] = useState(false);
@@ -118,6 +135,26 @@ export function App() {
       tone: options.tone,
     });
   }, []);
+
+  const handleEditingChange = useCallback((editing: boolean) => {
+    isEditingPageRef.current = editing;
+  }, []);
+
+  useEffect(() => {
+    sectionRef.current = section;
+  }, [section]);
+
+  useEffect(() => {
+    activeSpaceIdRef.current = activeSpaceId;
+  }, [activeSpaceId]);
+
+  useEffect(() => {
+    activePageIdRef.current = activePageId;
+  }, [activePageId]);
+
+  useEffect(() => {
+    pageDetailRef.current = pageDetail;
+  }, [pageDetail]);
 
   const loadSpacePages = useCallback(async (spaceId: string): Promise<DocPageItem[]> => {
     if (!spaceId) {
@@ -151,18 +188,28 @@ export function App() {
   }, []);
 
   const openPage = useCallback(
-    async (spaceId: string, pageId: string) => {
+    async (
+      spaceId: string,
+      pageId: string,
+      options?: { historyMode?: 'push' | 'replace' | 'storage-only' },
+    ) => {
       setActiveSpaceId(spaceId);
       setActivePageId(pageId);
       setSection('page');
       setMobileMenuOpen(false);
       setLoadingPage(true);
+      const historyMode = options?.historyMode ?? 'push';
+      persistDocsNav({ section: 'page', spaceId, pageId }, historyMode);
       try {
-        const [detailRes] = await Promise.all([
-          apiFetch<DocPageDetailResponse>(`/api/v1/pages/${pageId}`),
-          loadSpacePages(spaceId),
-        ]);
+        const detailRes = await apiFetch<DocPageDetailResponse>(`/api/v1/pages/${pageId}`);
+        const resolvedSpaceId = detailRes.page.spaceId || spaceId;
+        setActiveSpaceId(resolvedSpaceId);
         setPageDetail(detailRes);
+        await loadSpacePages(resolvedSpaceId);
+        persistDocsNav(
+          { section: 'page', spaceId: resolvedSpaceId, pageId: detailRes.page.id },
+          historyMode === 'storage-only' ? 'storage-only' : 'replace',
+        );
       } catch (err: unknown) {
         showToast({
           text: err instanceof Error ? err.message : 'Erro ao abrir página.',
@@ -183,16 +230,142 @@ export function App() {
       if (!meRes.enabledFeatures.includes('docs')) {
         return;
       }
+      const savedNav = readDocsNavFromWindow();
       const [loadedSpaces] = await Promise.all([loadSpacesAndTemplates(), loadOverview()]);
-      const firstSpaceId = loadedSpaces[0]?.id ?? '';
-      if (firstSpaceId) {
-        setActiveSpaceId(firstSpaceId);
-        await loadSpacePages(firstSpaceId);
+      const hasSavedSpace =
+        savedNav.spaceId.length > 0 && loadedSpaces.some((item) => item.id === savedNav.spaceId);
+      const fallbackSpaceId = hasSavedSpace ? savedNav.spaceId : (loadedSpaces[0]?.id ?? '');
+
+      if (savedNav.section === 'page' && savedNav.pageId) {
+        setLoadingPage(true);
+        try {
+          const detailRes = await apiFetch<DocPageDetailResponse>(
+            `/api/v1/pages/${savedNav.pageId}`,
+          );
+          const resolvedSpaceId = detailRes.page.spaceId || fallbackSpaceId;
+          setActiveSpaceId(resolvedSpaceId);
+          setActivePageId(detailRes.page.id);
+          setPageDetail(detailRes);
+          setSection('page');
+          if (resolvedSpaceId) {
+            await loadSpacePages(resolvedSpaceId);
+          }
+          persistDocsNav(
+            { section: 'page', spaceId: resolvedSpaceId, pageId: detailRes.page.id },
+            'replace',
+          );
+          lastSyncAtRef.current = Date.now();
+          return;
+        } catch {
+          setPageDetail(null);
+          setActivePageId(null);
+          setSection('home');
+        } finally {
+          setLoadingPage(false);
+        }
       }
+
+      const nextSection = savedNav.section === 'page' ? 'home' : savedNav.section;
+      setSection(nextSection);
+      setActivePageId(null);
+      setPageDetail(null);
+      setActiveSpaceId(fallbackSpaceId);
+      if (fallbackSpaceId) {
+        await loadSpacePages(fallbackSpaceId);
+      }
+      persistDocsNav({ section: nextSection, spaceId: fallbackSpaceId, pageId: null }, 'replace');
+      lastSyncAtRef.current = Date.now();
     } catch (err: unknown) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaAtlas.');
     }
   }, [loadOverview, loadSpacePages, loadSpacesAndTemplates]);
+
+  const syncSilently = useCallback(async () => {
+    if (
+      !shouldRunSilentPoll({
+        visible: document.visibilityState === 'visible',
+        online: navigator.onLine,
+        inFlight: syncInFlightRef.current,
+        nowMs: Date.now(),
+        lastSyncAtMs: lastSyncAtRef.current,
+      })
+    ) {
+      return;
+    }
+
+    syncInFlightRef.current = true;
+    try {
+      const currentSpaceId = activeSpaceIdRef.current;
+      const currentPageId = activePageIdRef.current;
+      const currentSection = sectionRef.current;
+
+      const [spacesRes, overviewRes] = await Promise.all([
+        apiFetch<{ spaces: DocSpaceItem[]; workspaceUsers: UserSummary[] }>('/api/v1/spaces'),
+        apiFetch<DocsOverviewResponse>('/api/v1/overview'),
+      ]);
+
+      setSpaces(spacesRes.spaces);
+      setWorkspaceUsers(spacesRes.workspaceUsers);
+      setOverview(overviewRes);
+
+      const resolvedSpaceId =
+        currentSpaceId && spacesRes.spaces.some((item) => item.id === currentSpaceId)
+          ? currentSpaceId
+          : (spacesRes.spaces[0]?.id ?? '');
+
+      if (resolvedSpaceId !== currentSpaceId) {
+        setActiveSpaceId(resolvedSpaceId);
+        persistDocsNav(
+          {
+            section: currentSection === 'page' ? 'home' : currentSection,
+            spaceId: resolvedSpaceId,
+            pageId: null,
+          },
+          'replace',
+        );
+      }
+
+      if (resolvedSpaceId) {
+        const pagesRes = await apiFetch<{ pages: DocPageItem[] }>(
+          `/api/v1/spaces/${resolvedSpaceId}/pages`,
+        );
+        if (activeSpaceIdRef.current === resolvedSpaceId || !activeSpaceIdRef.current) {
+          setSpacePages(pagesRes.pages);
+        }
+      } else {
+        setSpacePages([]);
+      }
+
+      if (currentSection === 'page' && currentPageId && !isEditingPageRef.current) {
+        try {
+          const detailRes = await apiFetch<DocPageDetailResponse>(`/api/v1/pages/${currentPageId}`);
+          if (activePageIdRef.current === currentPageId && sectionRef.current === 'page') {
+            const currentDetail = pageDetailRef.current;
+            if (
+              shouldApplyPolledPageDetail({
+                isEditing: isEditingPageRef.current,
+                currentPage: currentDetail?.page ?? null,
+                incomingPage: detailRes.page,
+                currentCommentCount: currentDetail?.comments.length ?? 0,
+                incomingCommentCount: detailRes.comments.length,
+                currentAttachmentCount: currentDetail?.attachments.length ?? 0,
+                incomingAttachmentCount: detailRes.attachments.length,
+              })
+            ) {
+              setPageDetail(detailRes);
+            }
+          }
+        } catch {
+          // NOTE: Keep current view intact if a single silent page refresh fails transiently.
+        }
+      }
+      lastSyncAtRef.current = Date.now();
+    } catch {
+      return;
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, []);
 
   useEffect(() => {
     applyThemePreference(getStoredThemePreference());
@@ -200,6 +373,56 @@ export function App() {
       void loadBootstrap();
     });
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!me?.enabledFeatures.includes('docs')) return;
+
+    const handleTriggerSync = () => {
+      void syncSilently();
+    };
+
+    const intervalId = window.setInterval(handleTriggerSync, DOCS_POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', handleTriggerSync);
+    window.addEventListener('focus', handleTriggerSync);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleTriggerSync);
+      window.removeEventListener('focus', handleTriggerSync);
+    };
+  }, [me?.enabledFeatures, syncSilently]);
+
+  useEffect(() => {
+    if (!me?.enabledFeatures.includes('docs')) return;
+
+    const handlePopState = () => {
+      const next = parseDocsNavFromSearch(window.location.search) ?? {
+        section: 'home' as DocsSection,
+        spaceId: activeSpaceIdRef.current,
+        pageId: null,
+      };
+      if (next.section === 'page' && next.pageId) {
+        void openPage(next.spaceId || activeSpaceIdRef.current, next.pageId, {
+          historyMode: 'storage-only',
+        });
+        return;
+      }
+      const targetSpaceId = next.spaceId || activeSpaceIdRef.current;
+      setSection(next.section);
+      setActivePageId(null);
+      setPageDetail(null);
+      if (targetSpaceId && targetSpaceId !== activeSpaceIdRef.current) {
+        setActiveSpaceId(targetSpaceId);
+        void loadSpacePages(targetSpaceId);
+      }
+      persistDocsNav(
+        { section: next.section, spaceId: targetSpaceId, pageId: null },
+        'storage-only',
+      );
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [loadSpacePages, me?.enabledFeatures, openPage]);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -285,6 +508,7 @@ export function App() {
       setPageDetail(null);
       setActivePageId(null);
       setSection('home');
+      persistDocsNav({ section: 'home', spaceId, pageId: null }, 'push');
     }
   };
 
@@ -444,7 +668,13 @@ export function App() {
                 type="button"
                 onClick={() => {
                   setSection(item.id);
+                  setActivePageId(null);
+                  setPageDetail(null);
                   setMobileMenuOpen(false);
+                  persistDocsNav(
+                    { section: item.id, spaceId: activeSpaceId, pageId: null },
+                    'push',
+                  );
                 }}
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-2 text-left text-label-md transition-colors ${
                   active
@@ -692,12 +922,17 @@ export function App() {
                   setPageDetail(null);
                   setActivePageId(null);
                   setSection('home');
+                  persistDocsNav(
+                    { section: 'home', spaceId: activeSpaceId, pageId: null },
+                    'replace',
+                  );
                   if (activeSpaceId) {
                     await loadSpacePages(activeSpaceId);
                   }
                   await Promise.all([loadSpacesAndTemplates(), loadOverview()]);
                 }}
                 onShowToast={showToast}
+                onEditingChange={handleEditingChange}
               />
             ) : null
           ) : (

@@ -21,6 +21,13 @@ import { BrandLogo } from './components/BrandLogo';
 import { GithubIntegrationView } from './components/GithubIntegrationView';
 import { IssueDetailModal } from './components/IssueDetailModal';
 import { MetricsView } from './components/MetricsView';
+import {
+  KANBAN_POLL_INTERVAL_MS,
+  parseKanbanNavFromSearch,
+  persistKanbanNav,
+  readKanbanNavFromWindow,
+  shouldRunSilentPoll,
+} from './components/navigation';
 import { ProfileMenu } from './components/ProfileMenu';
 import {
   CreateIssueModal,
@@ -48,12 +55,13 @@ import type {
 } from './components/types';
 
 export function App() {
+  const initialNav = useRef(readKanbanNavFromWindow());
   const [me, setMe] = useState<KanbanMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [section, setSection] = useState<KanbanSection>('board');
+  const [section, setSection] = useState<KanbanSection>(initialNav.current.section);
   const [projects, setProjects] = useState<KanbanProjectItem[]>([]);
   const [workspaceUsers, setWorkspaceUsers] = useState<UserSummary[]>([]);
-  const [activeProjectId, setActiveProjectId] = useState('');
+  const [activeProjectId, setActiveProjectId] = useState(initialNav.current.projectId);
   const [issues, setIssues] = useState<KanbanIssueItem[]>([]);
   const [sprints, setSprints] = useState<KanbanSprintItem[]>([]);
 
@@ -64,7 +72,15 @@ export function App() {
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
   const [createIssueOpen, setCreateIssueOpen] = useState(false);
   const [createIssueStatus, setCreateIssueStatus] = useState<IssueStatus>('todo');
-  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
+  const [selectedIssueId, setSelectedIssueId] = useState<string | null>(initialNav.current.issueId);
+  const [pollTick, setPollTick] = useState(0);
+
+  const sectionRef = useRef<KanbanSection>(initialNav.current.section);
+  const activeProjectIdRef = useRef<string>(initialNav.current.projectId);
+  const selectedIssueIdRef = useRef<string | null>(initialNav.current.issueId);
+  const searchQueryRef = useRef('');
+  const syncInFlightRef = useRef(false);
+  const lastSyncAtRef = useRef(0);
 
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getStoredThemePreference(),
@@ -79,11 +95,27 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    sectionRef.current = section;
+  }, [section]);
+
+  useEffect(() => {
+    activeProjectIdRef.current = activeProjectId;
+  }, [activeProjectId]);
+
+  useEffect(() => {
+    selectedIssueIdRef.current = selectedIssueId;
+  }, [selectedIssueId]);
+
+  useEffect(() => {
+    searchQueryRef.current = searchQuery;
+  }, [searchQuery]);
+
   const loadProjectData = useCallback(async (projectId: string, queryText: string) => {
     if (!projectId) {
       setIssues([]);
       setSprints([]);
-      return;
+      return { issues: [] as KanbanIssueItem[], sprints: [] as KanbanSprintItem[] };
     }
     const querySuffix = queryText.trim() ? `?q=${encodeURIComponent(queryText.trim())}` : '';
     const [issuesRes, sprintsRes] = await Promise.all([
@@ -92,6 +124,7 @@ export function App() {
     ]);
     setIssues(issuesRes.issues);
     setSprints(sprintsRes.sprints);
+    return { issues: issuesRes.issues, sprints: sprintsRes.sprints };
   }, []);
 
   const loadProjects = useCallback(async () => {
@@ -119,16 +152,123 @@ export function App() {
       if (!meRes.enabledFeatures.includes('kanban')) {
         return;
       }
+      const savedNav = readKanbanNavFromWindow();
       const loadedProjects = await loadProjects();
-      const firstId = loadedProjects[0]?.id ?? '';
-      if (firstId) {
-        setActiveProjectId(firstId);
-        await loadProjectData(firstId, '');
+      const hasSavedProject =
+        savedNav.projectId.length > 0 &&
+        loadedProjects.some((item) => item.id === savedNav.projectId);
+      const targetProjectId = hasSavedProject ? savedNav.projectId : (loadedProjects[0]?.id ?? '');
+
+      setSection(savedNav.section);
+      setActiveProjectId(targetProjectId);
+
+      let resolvedIssueId: string | null = null;
+      if (targetProjectId) {
+        const loadedData = await loadProjectData(targetProjectId, '');
+        if (savedNav.issueId && loadedData.issues.some((item) => item.id === savedNav.issueId)) {
+          resolvedIssueId = savedNav.issueId;
+        }
       }
+      setSelectedIssueId(resolvedIssueId);
+      persistKanbanNav(
+        {
+          projectId: targetProjectId,
+          section: savedNav.section,
+          issueId: resolvedIssueId,
+        },
+        'replace',
+      );
+      lastSyncAtRef.current = Date.now();
     } catch (err: unknown) {
       setLoadError(err instanceof Error ? err.message : 'Falha ao iniciar o InovaFlow.');
     }
   }, [loadProjectData, loadProjects]);
+
+  const syncSilently = useCallback(async () => {
+    if (
+      !shouldRunSilentPoll({
+        visible: document.visibilityState === 'visible',
+        online: navigator.onLine,
+        inFlight: syncInFlightRef.current,
+        nowMs: Date.now(),
+        lastSyncAtMs: lastSyncAtRef.current,
+      })
+    ) {
+      return;
+    }
+
+    syncInFlightRef.current = true;
+    try {
+      const loadedProjects = await loadProjects();
+      const currentProjectId = activeProjectIdRef.current;
+      const targetProjectId =
+        currentProjectId && loadedProjects.some((item) => item.id === currentProjectId)
+          ? currentProjectId
+          : (loadedProjects[0]?.id ?? '');
+
+      if (targetProjectId !== currentProjectId) {
+        setActiveProjectId(targetProjectId);
+        setSelectedIssueId(null);
+        persistKanbanNav(
+          {
+            projectId: targetProjectId,
+            section: sectionRef.current,
+            issueId: null,
+          },
+          'replace',
+        );
+      }
+
+      if (targetProjectId) {
+        await loadProjectData(targetProjectId, searchQueryRef.current);
+      }
+      setPollTick((prev) => prev + 1);
+      lastSyncAtRef.current = Date.now();
+    } catch {
+      return;
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [loadProjectData, loadProjects]);
+
+  const handleSelectProject = useCallback((projectId: string) => {
+    setActiveProjectId(projectId);
+    setSelectedIssueId(null);
+    setMobileMenuOpen(false);
+    persistKanbanNav(
+      {
+        projectId,
+        section: sectionRef.current,
+        issueId: null,
+      },
+      'push',
+    );
+  }, []);
+
+  const handleSelectSection = useCallback((nextSection: KanbanSection) => {
+    setSection(nextSection);
+    setMobileMenuOpen(false);
+    persistKanbanNav(
+      {
+        projectId: activeProjectIdRef.current,
+        section: nextSection,
+        issueId: selectedIssueIdRef.current,
+      },
+      'push',
+    );
+  }, []);
+
+  const handleSelectIssue = useCallback((issueId: string | null) => {
+    setSelectedIssueId(issueId);
+    persistKanbanNav(
+      {
+        projectId: activeProjectIdRef.current,
+        section: sectionRef.current,
+        issueId,
+      },
+      'push',
+    );
+  }, []);
 
   useEffect(() => {
     applyThemePreference(getStoredThemePreference());
@@ -136,6 +276,50 @@ export function App() {
       void loadBootstrap();
     });
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    if (!me?.enabledFeatures.includes('kanban')) return;
+
+    const handleTriggerSync = () => {
+      void syncSilently();
+    };
+
+    const intervalId = window.setInterval(handleTriggerSync, KANBAN_POLL_INTERVAL_MS);
+    document.addEventListener('visibilitychange', handleTriggerSync);
+    window.addEventListener('focus', handleTriggerSync);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleTriggerSync);
+      window.removeEventListener('focus', handleTriggerSync);
+    };
+  }, [me?.enabledFeatures, syncSilently]);
+
+  useEffect(() => {
+    if (!me?.enabledFeatures.includes('kanban')) return;
+
+    const handlePopState = () => {
+      const next = parseKanbanNavFromSearch(window.location.search) ?? {
+        projectId: activeProjectIdRef.current,
+        section: 'board' as KanbanSection,
+        issueId: null,
+      };
+      const targetProjectId = next.projectId || activeProjectIdRef.current;
+      setSection(next.section);
+      setActiveProjectId(targetProjectId);
+      setSelectedIssueId(next.issueId);
+      persistKanbanNav(
+        {
+          projectId: targetProjectId,
+          section: next.section,
+          issueId: next.issueId,
+        },
+        'storage-only',
+      );
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [me?.enabledFeatures]);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -268,10 +452,7 @@ export function App() {
               size="sm"
               value={activeProject?.id ?? ''}
               options={projects.map((p) => ({ value: p.id, label: `${p.key} · ${p.name}` }))}
-              onChange={(projectId) => {
-                setActiveProjectId(projectId);
-                setMobileMenuOpen(false);
-              }}
+              onChange={handleSelectProject}
             />
           )}
         </div>
@@ -291,10 +472,7 @@ export function App() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setSection(item.id);
-                  setMobileMenuOpen(false);
-                }}
+                onClick={() => handleSelectSection(item.id)}
                 className={`flex w-full cursor-pointer items-center gap-2.5 rounded-[10px] px-3 py-2.5 text-left text-label-md transition-colors ${
                   active
                     ? 'bg-primary-subtle text-primary-subtle-text font-semibold'
@@ -449,7 +627,7 @@ export function App() {
                 });
                 await refreshActiveProject();
               }}
-              onOpenIssue={setSelectedIssueId}
+              onOpenIssue={(issueId) => handleSelectIssue(issueId)}
               onOpenCreateIssue={(defaultStatus) => {
                 setCreateIssueStatus(defaultStatus);
                 setCreateIssueOpen(true);
@@ -461,7 +639,7 @@ export function App() {
               sprints={sprints}
               issues={issues}
               onRefresh={refreshActiveProject}
-              onOpenIssue={setSelectedIssueId}
+              onOpenIssue={(issueId) => handleSelectIssue(issueId)}
               onOpenCreateIssue={() => {
                 setCreateIssueStatus('backlog');
                 setCreateIssueOpen(true);
@@ -472,12 +650,13 @@ export function App() {
             <GithubIntegrationView
               project={activeProject}
               issues={issues}
-              onOpenIssue={setSelectedIssueId}
+              pollTick={pollTick}
+              onOpenIssue={(issueId) => handleSelectIssue(issueId)}
               onRefreshProject={refreshActiveProject}
               onShowToast={showToast}
             />
           ) : section === 'metrics' ? (
-            <MetricsView project={activeProject} />
+            <MetricsView project={activeProject} pollTick={pollTick} />
           ) : (
             <ProjectSettingsPanel
               project={activeProject}
@@ -495,6 +674,8 @@ export function App() {
         onCreated={async (projectId) => {
           await loadProjects();
           setActiveProjectId(projectId);
+          setSelectedIssueId(null);
+          persistKanbanNav({ projectId, section: sectionRef.current, issueId: null }, 'push');
           await loadProjectData(projectId, '');
         }}
         onShowToast={showToast}
@@ -522,9 +703,9 @@ export function App() {
           sprints={sprints}
           workspaceUsers={workspaceUsers}
           currentUser={me.user}
-          onClose={() => setSelectedIssueId(null)}
+          onClose={() => handleSelectIssue(null)}
           onChanged={refreshActiveProject}
-          onSelectIssue={setSelectedIssueId}
+          onSelectIssue={(issueId) => handleSelectIssue(issueId)}
           onShowToast={showToast}
         />
       )}

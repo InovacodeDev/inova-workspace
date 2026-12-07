@@ -13,27 +13,45 @@ import type {
 
 interface MetricsViewProps {
   project: KanbanProjectItem;
+  pollTick?: number;
 }
 
-export function MetricsView({ project }: MetricsViewProps) {
+export function MetricsView({ project, pollTick = 0 }: MetricsViewProps) {
   const [data, setData] = useState<KanbanMetricsResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const loadMetrics = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await apiFetch<KanbanMetricsResponse>(`/api/v1/projects/${project.id}/metrics`);
-      setData(res);
-    } finally {
-      setLoading(false);
-    }
-  }, [project.id]);
+  const loadMetrics = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const silent = Boolean(options?.silent);
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const res = await apiFetch<KanbanMetricsResponse>(`/api/v1/projects/${project.id}/metrics`);
+        setData(res);
+      } catch {
+        if (!silent) {
+          setData(null);
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [project.id],
+  );
 
   useEffect(() => {
     queueMicrotask(() => {
       void loadMetrics();
     });
   }, [loadMetrics]);
+
+  useEffect(() => {
+    if (pollTick === 0) return;
+    void loadMetrics({ silent: true });
+  }, [loadMetrics, pollTick]);
 
   if (loading && !data) {
     return (

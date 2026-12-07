@@ -20,6 +20,11 @@ import { AppLauncherMenu } from './components/AppLauncherMenu';
 import { AuditLogsPanel } from './components/AuditLogsPanel';
 import { BrandLogo } from './components/BrandLogo';
 import { FeaturesPanel } from './components/FeaturesPanel';
+import {
+  parseAdminNavFromSearch,
+  persistAdminNav,
+  readAdminNavFromWindow,
+} from './components/navigation';
 import { OverviewPanel } from './components/OverviewPanel';
 import { ProfileMenu } from './components/ProfileMenu';
 import { SharedMailboxesPanel } from './components/SharedMailboxesPanel';
@@ -94,7 +99,9 @@ const NAV_ITEMS: ReadonlyArray<NavItem> = [
 export function App() {
   const [me, setMe] = useState<AdminMeResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<AdminSection>('overview');
+  const [activeSection, setActiveSection] = useState<AdminSection>(
+    () => readAdminNavFromWindow().section,
+  );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
     getStoredThemePreference(),
@@ -123,10 +130,23 @@ export function App() {
 
   useEffect(() => {
     applyThemePreference(getStoredThemePreference());
+    persistAdminNav(readAdminNavFromWindow(), 'replace');
     queueMicrotask(() => {
       void loadBootstrap();
     });
   }, [loadBootstrap]);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = parseAdminNavFromSearch(window.location.search) ?? {
+        section: 'overview' as AdminSection,
+      };
+      setActiveSection(next.section);
+      persistAdminNav(next, 'storage-only');
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   useEffect(() => {
     const handleStorage = (event: StorageEvent) => {
@@ -249,6 +269,7 @@ export function App() {
                 onClick={() => {
                   setActiveSection(item.id);
                   setMobileMenuOpen(false);
+                  persistAdminNav({ section: item.id }, 'push');
                 }}
                 className={`flex w-full cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2.5 text-left text-label-md transition-colors ${
                   active

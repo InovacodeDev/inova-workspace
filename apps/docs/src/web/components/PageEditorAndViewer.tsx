@@ -60,6 +60,7 @@ interface PageEditorAndViewerProps {
   onOpenRevisions: () => void;
   onTrashed: () => Promise<void>;
   onShowToast: (toast: ToastInput) => void;
+  onEditingChange?: (editing: boolean) => void;
 }
 
 const COVER_STYLES: Record<CoverTone, string> = {
@@ -117,6 +118,7 @@ export function PageEditorAndViewer({
   onOpenRevisions,
   onTrashed,
   onShowToast,
+  onEditingChange,
 }: PageEditorAndViewerProps) {
   const { page, space, breadcrumbs, canEdit, canAdmin, canManageLock, comments, attachments } =
     detail;
@@ -142,6 +144,13 @@ export function PageEditorAndViewer({
   const [trashing, setTrashing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const editorTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    onEditingChange?.(editing);
+    return () => {
+      onEditingChange?.(false);
+    };
+  }, [editing, onEditingChange]);
 
   useEffect(() => {
     queueMicrotask(() => {
