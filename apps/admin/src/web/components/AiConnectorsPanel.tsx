@@ -100,7 +100,7 @@ const SCOPE_OPTIONS: ReadonlyArray<{
   {
     scope: 'docs:write',
     label: 'InovaAtlas: Escrita',
-    description: 'Criar e atualizar páginas no InovaAtlas.',
+    description: 'Criar e atualizar páginas (e gerenciar espaços com token de administrador).',
   },
   {
     scope: 'mail:read',

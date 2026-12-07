@@ -1244,4 +1244,390 @@ void describe('inovakanban worker routes', async () => {
     assert.equal(mcpListData.repos.length, 1);
     assert.equal(mcpListData.items.length, 3);
   });
+
+  await it('allows admin tokens to create and manage InovaAtlas spaces via MCP while blocking non-admin tokens', async () => {
+    const { d1, sqlite } = createSqliteD1();
+    const { testApp, signToken } = await createJwtTestHarness();
+    const deletedR2Keys: string[] = [];
+    const env = createMockEnv(d1, {
+      CF_ACCESS_AUD: 'kanban-aud-test',
+      BUCKET: {
+        delete(key: string) {
+          deletedR2Keys.push(key);
+          return Promise.resolve();
+        },
+      } as unknown as R2Bucket,
+    });
+
+    const adminToken = await signToken('admin@inovacode.dev');
+    const adminMeRes = await testApp.fetch(
+      new Request('https://flow.inovacode.dev/api/v1/me', {
+        headers: { 'cf-access-jwt-assertion': adminToken },
+      }),
+      env,
+    );
+    const adminMe = await adminMeRes.json<{ user: { id: string } }>();
+
+    const now = Date.now();
+    const memberUserId = 'user-member-atlas';
+    const disabledUserId = 'user-disabled-atlas';
+    sqlite
+      .prepare(
+        'INSERT INTO users (id, email, name, role, status, activated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(memberUserId, 'member@inovacode.dev', 'Membro Atlas', 'member', 'active', now, now);
+    sqlite
+      .prepare(
+        'INSERT INTO users (id, email, name, role, status, activated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        disabledUserId,
+        'disabled@inovacode.dev',
+        'Conta Desativada',
+        'member',
+        'disabled',
+        now,
+        now,
+      );
+
+    const adminUserSecret = await generateAiConnectorSecret();
+    const adminReadOnlySecret = await generateAiConnectorSecret();
+    const memberWriteSecret = await generateAiConnectorSecret();
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-admin-user',
+        'Admin Vinculado',
+        'mcp',
+        'user',
+        adminMe.user.id,
+        adminUserSecret.tokenPrefix,
+        adminUserSecret.tokenHash,
+        JSON.stringify(['docs:read', 'docs:write']),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-admin-ro',
+        'Admin Leitura Docs',
+        'mcp',
+        'user',
+        adminMe.user.id,
+        adminReadOnlySecret.tokenPrefix,
+        adminReadOnlySecret.tokenHash,
+        JSON.stringify(['docs:read']),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    sqlite
+      .prepare(
+        'INSERT INTO ai_connectors (id, name, provider, mode, user_id, token_prefix, token_hash, scopes_json, project_ids_json, status, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'conn-member-write',
+        'Membro Docs Escrita',
+        'mcp',
+        'user',
+        memberUserId,
+        memberWriteSecret.tokenPrefix,
+        memberWriteSecret.tokenHash,
+        JSON.stringify(['docs:read', 'docs:write']),
+        '[]',
+        'active',
+        adminMe.user.id,
+        now,
+        now,
+      );
+
+    const callMcp = async (
+      token: string,
+      method: string,
+      params?: Record<string, unknown>,
+    ): Promise<Response> =>
+      testApp.fetch(
+        new Request('https://flow.inovacode.dev/api/v1/mcp', {
+          method: 'POST',
+          headers: {
+            authorization: `Bearer ${token}`,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+        }),
+        env,
+      );
+
+    const memberGetRes = await testApp.fetch(
+      new Request('https://flow.inovacode.dev/api/v1/mcp', {
+        headers: { authorization: `Bearer ${memberWriteSecret.rawToken}` },
+      }),
+      env,
+    );
+    assert.equal(memberGetRes.status, 200);
+    const memberGetBody = await memberGetRes.json<{ tools: Array<{ name: string }> }>();
+    const memberGetNames = memberGetBody.tools.map((t) => t.name);
+    assert.ok(memberGetNames.includes('docs_list_spaces'));
+    assert.ok(memberGetNames.includes('docs_upsert_page'));
+    assert.equal(memberGetNames.includes('docs_create_space'), false);
+    assert.equal(memberGetNames.includes('docs_update_space'), false);
+    assert.equal(memberGetNames.includes('docs_delete_space'), false);
+    assert.equal(memberGetNames.includes('docs_manage_space_members'), false);
+
+    const memberCreateRes = await callMcp(memberWriteSecret.rawToken, 'tools/call', {
+      name: 'docs_create_space',
+      arguments: { key: 'NOPE', name: 'Bloqueado' },
+    });
+    const memberCreateRpc = await memberCreateRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(memberCreateRpc.result.isError, true);
+    assert.match(memberCreateRpc.result.content[0]?.text ?? '', /administrador/i);
+
+    const adminToolsRes = await callMcp(adminUserSecret.rawToken, 'tools/list');
+    const adminToolsBody = await adminToolsRes.json<{
+      result: { tools: Array<{ name: string }> };
+    }>();
+    const adminToolNames = adminToolsBody.result.tools.map((t) => t.name);
+    assert.ok(adminToolNames.includes('docs_list_spaces'));
+    assert.ok(adminToolNames.includes('docs_create_space'));
+    assert.ok(adminToolNames.includes('docs_update_space'));
+    assert.ok(adminToolNames.includes('docs_delete_space'));
+    assert.ok(adminToolNames.includes('docs_manage_space_members'));
+
+    const adminRoToolsRes = await callMcp(adminReadOnlySecret.rawToken, 'tools/list');
+    const adminRoToolsBody = await adminRoToolsRes.json<{
+      result: { tools: Array<{ name: string }> };
+    }>();
+    const adminRoToolNames = adminRoToolsBody.result.tools.map((t) => t.name);
+    assert.ok(adminRoToolNames.includes('docs_list_spaces'));
+    assert.ok(adminRoToolNames.includes('docs_manage_space_members'));
+    assert.equal(adminRoToolNames.includes('docs_create_space'), false);
+
+    const createSpaceRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_create_space',
+      arguments: {
+        key: 'arch',
+        name: 'Arquitetura',
+        description: 'Decisões e ADRs da plataforma',
+        tone: 'secondary',
+        visibility: 'restricted',
+      },
+    });
+    const createSpaceRpc = await createSpaceRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(createSpaceRpc.result.isError, undefined);
+    const createdSpacePayload = JSON.parse(createSpaceRpc.result.content[0]?.text ?? '{}') as {
+      space: { id: string; key: string; name: string; visibility: string; pageCount: number };
+      homePageId: string;
+    };
+    assert.equal(createdSpacePayload.space.key, 'ARCH');
+    assert.equal(createdSpacePayload.space.visibility, 'restricted');
+    assert.equal(createdSpacePayload.space.pageCount, 1);
+    assert.ok(createdSpacePayload.homePageId);
+
+    const dupSpaceRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_create_space',
+      arguments: { key: 'ARCH', name: 'Duplicado' },
+    });
+    const dupSpaceRpc = await dupSpaceRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(dupSpaceRpc.result.isError, true);
+
+    const memberListBefore = await callMcp(memberWriteSecret.rawToken, 'tools/call', {
+      name: 'docs_list_spaces',
+      arguments: {},
+    });
+    const memberListBeforePayload = JSON.parse(
+      (await memberListBefore.json<{ result: { content: Array<{ text: string }> } }>()).result
+        .content[0]?.text ?? '{}',
+    ) as { spaces: Array<{ key: string }> };
+    assert.equal(
+      memberListBeforePayload.spaces.some((sp) => sp.key === 'ARCH'),
+      false,
+    );
+
+    const adminRoUpsertBlocked = await callMcp(adminReadOnlySecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: {
+        action: 'upsert',
+        spaceKey: 'ARCH',
+        userEmail: 'member@inovacode.dev',
+        role: 'editor',
+      },
+    });
+    const adminRoUpsertRpc = await adminRoUpsertBlocked.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(adminRoUpsertRpc.result.isError, true);
+    assert.match(adminRoUpsertRpc.result.content[0]?.text ?? '', /docs:write/);
+
+    const addMemberRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: {
+        action: 'upsert',
+        spaceKey: 'ARCH',
+        userEmail: 'member@inovacode.dev',
+        role: 'editor',
+      },
+    });
+    const addMemberRpc = await addMemberRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(addMemberRpc.result.isError, undefined);
+    const addedMember = JSON.parse(addMemberRpc.result.content[0]?.text ?? '{}') as {
+      member: { userId: string; role: string };
+    };
+    assert.equal(addedMember.member.userId, memberUserId);
+    assert.equal(addedMember.member.role, 'editor');
+
+    const disabledMemberRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: {
+        action: 'upsert',
+        spaceKey: 'ARCH',
+        userId: disabledUserId,
+        role: 'viewer',
+      },
+    });
+    const disabledMemberRpc = await disabledMemberRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(disabledMemberRpc.result.isError, true);
+
+    const memberListAfter = await callMcp(memberWriteSecret.rawToken, 'tools/call', {
+      name: 'docs_list_spaces',
+      arguments: { spaceKey: 'ARCH', includeMembers: true },
+    });
+    const memberListAfterPayload = JSON.parse(
+      (await memberListAfter.json<{ result: { content: Array<{ text: string }> } }>()).result
+        .content[0]?.text ?? '{}',
+    ) as { spaces: Array<{ key: string; members?: Array<{ userId: string }> }> };
+    assert.equal(memberListAfterPayload.spaces.length, 1);
+    assert.equal(memberListAfterPayload.spaces[0]?.members?.length, 2);
+
+    const listMembersRoRes = await callMcp(adminReadOnlySecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: { action: 'list', spaceKey: 'ARCH' },
+    });
+    const listMembersRoRpc = await listMembersRoRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(listMembersRoRpc.result.isError, undefined);
+    const membersPayload = JSON.parse(listMembersRoRpc.result.content[0]?.text ?? '{}') as {
+      members: Array<{ userId: string; role: string }>;
+    };
+    assert.equal(membersPayload.members.length, 2);
+
+    const removeCreatorRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: { action: 'remove', spaceKey: 'ARCH', userId: adminMe.user.id },
+    });
+    const removeCreatorRpc = await removeCreatorRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(removeCreatorRpc.result.isError, true);
+
+    const removeMemberRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_manage_space_members',
+      arguments: { action: 'remove', spaceKey: 'ARCH', userEmail: 'member@inovacode.dev' },
+    });
+    const removeMemberRpc = await removeMemberRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(removeMemberRpc.result.isError, undefined);
+
+    const updateSpaceRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_update_space',
+      arguments: {
+        spaceId: createdSpacePayload.space.id,
+        name: 'Arquitetura & Plataforma',
+        visibility: 'workspace',
+        tone: 'accent',
+      },
+    });
+    const updateSpaceRpc = await updateSpaceRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(updateSpaceRpc.result.isError, undefined);
+    const updatedSpacePayload = JSON.parse(updateSpaceRpc.result.content[0]?.text ?? '{}') as {
+      space: { name: string; visibility: string; tone: string };
+    };
+    assert.equal(updatedSpacePayload.space.name, 'Arquitetura & Plataforma');
+    assert.equal(updatedSpacePayload.space.visibility, 'workspace');
+    assert.equal(updatedSpacePayload.space.tone, 'accent');
+
+    const upsertInNewSpaceRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_upsert_page',
+      arguments: {
+        spaceKey: 'ARCH',
+        title: 'ADR-001 Mensageria',
+        contentMarkdown: '# ADR-001\nDecisão de arquitetura.',
+      },
+    });
+    const upsertInNewSpaceRpc = await upsertInNewSpaceRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(upsertInNewSpaceRpc.result.isError, undefined);
+
+    sqlite
+      .prepare(
+        'INSERT INTO doc_page_attachments (id, page_id, uploaded_by, filename, mime_type, size_bytes, r2_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        'att-arch-1',
+        createdSpacePayload.homePageId,
+        adminMe.user.id,
+        'diagram.png',
+        'image/png',
+        512,
+        'docs/arch/diagram.png',
+        now,
+      );
+
+    const badDeleteRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_delete_space',
+      arguments: { spaceKey: 'ARCH', confirmKey: 'WRONG' },
+    });
+    const badDeleteRpc = await badDeleteRes.json<{ result: { isError?: boolean } }>();
+    assert.equal(badDeleteRpc.result.isError, true);
+
+    const deleteSpaceRes = await callMcp(adminUserSecret.rawToken, 'tools/call', {
+      name: 'docs_delete_space',
+      arguments: { spaceKey: 'ARCH', confirmKey: 'ARCH' },
+    });
+    const deleteSpaceRpc = await deleteSpaceRes.json<{
+      result: { content: Array<{ text: string }>; isError?: boolean };
+    }>();
+    assert.equal(deleteSpaceRpc.result.isError, undefined);
+    const deleteSpacePayload = JSON.parse(deleteSpaceRpc.result.content[0]?.text ?? '{}') as {
+      ok: boolean;
+      deletedPages: number;
+      deletedAttachments: number;
+    };
+    assert.equal(deleteSpacePayload.ok, true);
+    assert.equal(deleteSpacePayload.deletedPages, 2);
+    assert.equal(deleteSpacePayload.deletedAttachments, 1);
+    assert.deepEqual(deletedR2Keys, ['docs/arch/diagram.png']);
+
+    const remainingSpace = sqlite
+      .prepare('SELECT id FROM doc_spaces WHERE id = ?')
+      .get(createdSpacePayload.space.id);
+    assert.equal(remainingSpace, undefined);
+
+    const auditActions = sqlite
+      .prepare('SELECT action FROM audit_logs WHERE target_id = ? ORDER BY created_at ASC')
+      .all(createdSpacePayload.space.id) as Array<{ action: string }>;
+    const actionList = auditActions.map((row) => row.action);
+    assert.ok(actionList.includes('docs.space.create'));
+    assert.ok(actionList.includes('docs.space.member.upsert'));
+    assert.ok(actionList.includes('docs.space.member.remove'));
+    assert.ok(actionList.includes('docs.space.update'));
+    assert.ok(actionList.includes('docs.space.delete'));
+  });
 });

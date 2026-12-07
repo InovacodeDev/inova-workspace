@@ -212,27 +212,32 @@ curl -sS -X POST https://flow.inovacode.dev/api/v1/mcp \
 
 Confirme o retorno JSON-RPC com `"result.isError"` ausente e a lista de projetos no campo `result.content[0].text`.
 
-## Catálogo das 17 ferramentas MCP e escopos
+## Catálogo das 22 ferramentas MCP e escopos
 
-| Ferramenta MCP                         | Escopo obrigatório | Função principal                                          |
-| -------------------------------------- | ------------------ | --------------------------------------------------------- |
-| `kanban_list_projects`                 | `kanban:read`      | Lista projetos, colunas e sprints                         |
-| `kanban_create_project`                | `kanban:write`     | Cria projeto com colunas padrão no InovaFlow              |
-| `kanban_list_issues`                   | `kanban:read`      | Lista e busca tarefas (aceita query YouTrack)             |
-| `kanban_get_issue`                     | `kanban:read`      | Lê tarefa, subtarefas, comentários e atividades           |
-| `kanban_create_issue`                  | `kanban:write`     | Cria tarefa, bug, história, épico ou subtarefa            |
-| `kanban_update_issue`                  | `kanban:write`     | Atualiza campos ou executa comando rápido                 |
-| `kanban_add_comment`                   | `kanban:write`     | Adiciona comentário em tarefa existente                   |
-| `kanban_manage_sprints`                | `kanban:read`      | Lista sprints (ações de escrita exigem edição no projeto) |
-| `github_list_project_items`            | `kanban:read`      | Lista repositórios, issues e PRs do projeto               |
-| `github_link_issue_or_pr`              | `kanban:write`     | Registra/vincula issue ou PR com auto-status `KEY-N`      |
-| `github_create_flow_issue_from_github` | `kanban:write`     | Cria tarefa `KEY-N` a partir de item GitHub               |
-| `docs_list_pages`                      | `docs:read`        | Lista espaços e páginas do InovaAtlas                     |
-| `docs_upsert_page`                     | `docs:write`       | Cria ou atualiza página Markdown no InovaAtlas            |
-| `mail_list_threads`                    | `mail:read`        | Consulta mensagens recentes da conta vinculada            |
-| `calendar_list_events`                 | `calendar:read`    | Lista eventos da agenda vinculada                         |
-| `calendar_create_event`                | `calendar:write`   | Cria evento na agenda da conta vinculada                  |
-| `drive_list_files`                     | `drive:read`       | Lista pastas e arquivos do InovaDrive                     |
+| Ferramenta MCP                         | Escopo obrigatório | Função principal                                                                |
+| -------------------------------------- | ------------------ | ------------------------------------------------------------------------------- |
+| `kanban_list_projects`                 | `kanban:read`      | Lista projetos, colunas e sprints                                               |
+| `kanban_create_project`                | `kanban:write`     | Cria projeto com colunas padrão no InovaFlow                                    |
+| `kanban_list_issues`                   | `kanban:read`      | Lista e busca tarefas (aceita query YouTrack)                                   |
+| `kanban_get_issue`                     | `kanban:read`      | Lê tarefa, subtarefas, comentários e atividades                                 |
+| `kanban_create_issue`                  | `kanban:write`     | Cria tarefa, bug, história, épico ou subtarefa                                  |
+| `kanban_update_issue`                  | `kanban:write`     | Atualiza campos ou executa comando rápido                                       |
+| `kanban_add_comment`                   | `kanban:write`     | Adiciona comentário em tarefa existente                                         |
+| `kanban_manage_sprints`                | `kanban:read`      | Lista sprints (ações de escrita exigem edição no projeto)                       |
+| `github_list_project_items`            | `kanban:read`      | Lista repositórios, issues e PRs do projeto                                     |
+| `github_link_issue_or_pr`              | `kanban:write`     | Registra/vincula issue ou PR com auto-status `KEY-N`                            |
+| `github_create_flow_issue_from_github` | `kanban:write`     | Cria tarefa `KEY-N` a partir de item GitHub                                     |
+| `docs_list_spaces`                     | `docs:read`        | Lista espaços do InovaAtlas com métricas e membros opcionais                    |
+| `docs_create_space`                    | `docs:write`       | Cria espaço no InovaAtlas com página inicial (somente token de administrador)   |
+| `docs_update_space`                    | `docs:write`       | Atualiza metadados e visibilidade de um espaço (somente token de administrador) |
+| `docs_delete_space`                    | `docs:write`       | Exclui espaço, páginas e anexos via `confirmKey` (somente token de admin)       |
+| `docs_manage_space_members`            | `docs:read`        | Lista, adiciona/edita ou remove membros de espaço (somente token de admin)      |
+| `docs_list_pages`                      | `docs:read`        | Lista espaços e páginas do InovaAtlas                                           |
+| `docs_upsert_page`                     | `docs:write`       | Cria ou atualiza página Markdown no InovaAtlas                                  |
+| `mail_list_threads`                    | `mail:read`        | Consulta mensagens recentes da conta vinculada                                  |
+| `calendar_list_events`                 | `calendar:read`    | Lista eventos da agenda vinculada                                               |
+| `calendar_create_event`                | `calendar:write`   | Cria evento na agenda da conta vinculada                                        |
+| `drive_list_files`                     | `drive:read`       | Lista pastas e arquivos do InovaDrive                                           |
 
 ## Passo 7: Rotação de chave, revogação e diagnóstico
 

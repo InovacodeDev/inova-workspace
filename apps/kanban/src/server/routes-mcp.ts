@@ -43,6 +43,8 @@ import {
   serializeGithubLink,
   upsertGithubLinkRecord,
 } from './githubService.ts';
+import type { McpToolDefinition } from './mcp-docs-spaces.ts';
+import { DOCS_SPACE_MCP_TOOLS, executeDocsSpaceTool } from './mcp-docs-spaces.ts';
 import { parseIssueSearchQuery, parseYouTrackCommand } from './queryParser.ts';
 import type {
   AiConnectorContext,
@@ -67,13 +69,6 @@ const jsonRpcRequestSchema = z.object({
   method: z.string().min(1),
   params: z.record(z.string(), z.unknown()).optional(),
 });
-
-interface McpToolDefinition {
-  name: string;
-  description: string;
-  requiredScope: AiConnectorScope;
-  inputSchema: Record<string, unknown>;
-}
 
 const MCP_TOOLS: ReadonlyArray<McpToolDefinition> = [
   {
@@ -289,6 +284,7 @@ const MCP_TOOLS: ReadonlyArray<McpToolDefinition> = [
       },
     },
   },
+  ...DOCS_SPACE_MCP_TOOLS,
   {
     name: 'docs_list_pages',
     description: 'Lista espaços e páginas acessíveis do InovaAtlas.',
@@ -393,6 +389,18 @@ function isScopeAllowed(
   }
   const featureKey = requiredScope.split(':')[0] ?? '';
   return enabledFeatures.includes(featureKey);
+}
+
+function isToolAllowed(params: {
+  aiConnector: AiConnectorContext | null | undefined;
+  enabledFeatures: ReadonlyArray<string>;
+  currentUser: UserRecord;
+  tool: McpToolDefinition;
+}): boolean {
+  if (params.tool.requiresAdmin && params.currentUser.role !== 'admin') {
+    return false;
+  }
+  return isScopeAllowed(params.aiConnector, params.enabledFeatures, params.tool.requiredScope);
 }
 
 function slugifyDocTitle(title: string): string {
@@ -532,7 +540,7 @@ export function createMcpRoutes() {
     const aiConnector = c.get('aiConnector') ?? null;
     const enabledFeatures = c.get('enabledFeatures');
     const tools = MCP_TOOLS.filter((tool) =>
-      isScopeAllowed(aiConnector, enabledFeatures, tool.requiredScope),
+      isToolAllowed({ aiConnector, enabledFeatures, currentUser, tool }),
     ).map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -594,7 +602,7 @@ export function createMcpRoutes() {
 
     if (request.method === 'tools/list') {
       const tools = MCP_TOOLS.filter((tool) =>
-        isScopeAllowed(aiConnector, enabledFeatures, tool.requiredScope),
+        isToolAllowed({ aiConnector, enabledFeatures, currentUser, tool }),
       ).map((tool) => ({
         name: tool.name,
         description: tool.description,
@@ -619,10 +627,19 @@ export function createMcpRoutes() {
       return jsonRpcError(reqId, -32602, `Ferramenta MCP desconhecida: ${toolName}`);
     }
 
+    if (toolDef.requiresAdmin && currentUser.role !== 'admin') {
+      return jsonRpcResult(
+        reqId,
+        toolError('Permissão de administrador necessária para gerenciar espaços no InovaAtlas.'),
+      );
+    }
+
     const effectiveScope: AiConnectorScope =
       toolName === 'kanban_manage_sprints' && args.action !== 'list'
         ? 'kanban:write'
-        : toolDef.requiredScope;
+        : toolName === 'docs_manage_space_members' && args.action !== 'list'
+          ? 'docs:write'
+          : toolDef.requiredScope;
 
     if (!isScopeAllowed(aiConnector, enabledFeatures, effectiveScope)) {
       return jsonRpcResult(
@@ -1720,6 +1737,18 @@ export function createMcpRoutes() {
         auditContext,
       });
       return jsonRpcResult(reqId, toolSuccess(created));
+    }
+
+    const docsSpaceResult = await executeDocsSpaceTool(toolName, args, {
+      db,
+      d1: c.env.DB,
+      bucket: c.env.BUCKET,
+      currentUser,
+      aiConnector,
+      auditContext,
+    });
+    if (docsSpaceResult) {
+      return jsonRpcResult(reqId, docsSpaceResult);
     }
 
     if (toolName === 'docs_list_pages') {
