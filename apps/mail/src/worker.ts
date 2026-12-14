@@ -21,6 +21,7 @@ import {
   isLocalDevRequest,
   serializePublicUser,
 } from './server/provisioning.ts';
+import { syncDueSubscribedCalendars } from './server/calendar-sync.ts';
 import { createAdminRoutes } from './server/routes-admin.ts';
 import { createCalendarRoutes } from './server/routes-calendar.ts';
 import { createMailRoutes } from './server/routes-mail.ts';
@@ -168,7 +169,7 @@ function createApp(options: AppOptions = {}) {
   instance.route('/api/v1', createSecurityRoutes());
   instance.route('/api/v1', createAdminRoutes());
   instance.route('/api/v1', createMailRoutes());
-  instance.route('/api/v1', createCalendarRoutes());
+  instance.route('/api/v1', createCalendarRoutes({ fetcher: options.calendarFetcher }));
   instance.route('/api/v1', createSettingsRoutes());
   instance.route('/api/v1', createSearchRoutes());
 
@@ -300,5 +301,6 @@ export default {
   },
   scheduled: async (_controller, env) => {
     await wakeExpiredSnoozes(env);
+    await syncDueSubscribedCalendars(env);
   },
 } satisfies ExportedHandler<WorkerEnv>;

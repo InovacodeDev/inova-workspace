@@ -31,9 +31,9 @@ export interface AuditLogRecord {
   createdAt: Date;
 }
 
-// REGEX: matches sensitive credential, token, secret, and private key field names for audit redaction
+// REGEX: matches sensitive credential, token, secret, source URL, and private key field names for audit redaction
 const SENSITIVE_KEY_PATTERN =
-  /(password|secret|token|private_?key|private_?jwk|authorization|cookie|api_?key|passphrase|credential)/i;
+  /(password|secret|token|private_?key|private_?jwk|authorization|cookie|api_?key|passphrase|credential|source_?url)/i;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {

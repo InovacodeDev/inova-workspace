@@ -382,19 +382,42 @@ export const shareLinks = sqliteTable('share_links', {
     .references(() => users.id, { onDelete: 'cascade' }),
 });
 
-export const calendars = sqliteTable('calendars', {
-  id: text('id').primaryKey(),
-  ownerId: text('owner_id')
-    .notNull()
-    .references(() => users.id, { onDelete: 'cascade' }),
-  name: text('name').notNull(),
-  tone: text('tone', { enum: ['secondary', 'primary', 'accent', 'success', 'warning'] })
-    .notNull()
-    .default('secondary'),
-  color: text('color').notNull().default('#0B5BDB'),
-  visible: integer('visible', { mode: 'boolean' }).notNull().default(true),
-  timeZone: text('time_zone').notNull().default('America/Sao_Paulo'),
-});
+export const calendars = sqliteTable(
+  'calendars',
+  {
+    id: text('id').primaryKey(),
+    ownerId: text('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tone: text('tone', { enum: ['secondary', 'primary', 'accent', 'success', 'warning'] })
+      .notNull()
+      .default('secondary'),
+    color: text('color').notNull().default('#0B5BDB'),
+    visible: integer('visible', { mode: 'boolean' }).notNull().default(true),
+    timeZone: text('time_zone').notNull().default('America/Sao_Paulo'),
+    provider: text('provider', {
+      enum: ['local', 'google', 'apple', 'samsung', 'outlook', 'other'],
+    })
+      .notNull()
+      .default('local'),
+    sourceType: text('source_type', { enum: ['local', 'ics_url', 'ics_file'] })
+      .notNull()
+      .default('local'),
+    sourceUrl: text('source_url'),
+    isReadOnly: integer('is_read_only', { mode: 'boolean' }).notNull().default(false),
+    syncEnabled: integer('sync_enabled', { mode: 'boolean' }).notNull().default(false),
+    lastSyncedAt: integer('last_synced_at', { mode: 'timestamp_ms' }),
+    lastSyncStatus: text('last_sync_status', { enum: ['idle', 'ok', 'error'] })
+      .notNull()
+      .default('idle'),
+    lastSyncError: text('last_sync_error'),
+    etag: text('etag'),
+  },
+  (table) => [
+    index('calendars_owner_sync_idx').on(table.ownerId, table.sourceType, table.syncEnabled),
+  ],
+);
 
 export const events = sqliteTable(
   'events',
@@ -404,6 +427,7 @@ export const events = sqliteTable(
       .notNull()
       .references(() => calendars.id, { onDelete: 'cascade' }),
     uid: text('uid').notNull().unique(),
+    externalUid: text('external_uid'),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
     location: text('location').notNull().default(''),
@@ -413,6 +437,7 @@ export const events = sqliteTable(
     isAllDay: integer('is_all_day', { mode: 'boolean' }).notNull().default(false),
     reminderMinutes: integer('reminder_minutes').notNull().default(10),
     rrule: text('rrule'),
+    exdatesJson: text('exdates_json').notNull().default('[]'),
     status: text('status', { enum: ['confirmed', 'cancelled'] })
       .notNull()
       .default('confirmed'),
@@ -422,6 +447,7 @@ export const events = sqliteTable(
   },
   (table) => [
     index('events_calendar_range_idx').on(table.calendarId, table.startsAt, table.endsAt),
+    index('events_calendar_ext_uid_idx').on(table.calendarId, table.externalUid),
   ],
 );
 
