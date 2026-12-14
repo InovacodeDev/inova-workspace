@@ -122,9 +122,21 @@ export interface CalendarEventAttendee {
   rsvpStatus: RsvpStatus;
 }
 
+export type CalendarProvider = 'local' | 'google' | 'apple' | 'samsung' | 'outlook' | 'other';
+
+export type ExternalCalendarProvider = Exclude<CalendarProvider, 'local'>;
+
+export type CalendarSourceType = 'local' | 'ics_url' | 'ics_file';
+
+export type CalendarSyncStatus = 'idle' | 'ok' | 'error';
+
 export interface CalendarEventItem {
   id: string;
+  baseEventId?: string;
   calendarId: string;
+  calendarName?: string;
+  provider?: CalendarProvider;
+  isReadOnly?: boolean;
   uid: string;
   title: string;
   description: string;
@@ -133,6 +145,8 @@ export interface CalendarEventItem {
   startsAt: string;
   endsAt: string;
   isAllDay: boolean;
+  isRecurring?: boolean;
+  rrule?: string | null;
   reminderMinutes: number;
   status: 'confirmed' | 'cancelled';
   myRsvp: RsvpStatus;
@@ -158,6 +172,33 @@ export interface CalendarItem {
   color: string;
   visible: boolean;
   timeZone: string;
+  provider?: CalendarProvider;
+  sourceType?: CalendarSourceType;
+  isReadOnly?: boolean;
+  syncEnabled?: boolean;
+  lastSyncedAt?: string | null;
+  lastSyncStatus?: CalendarSyncStatus;
+  lastSyncError?: string | null;
+  hasSourceUrl?: boolean;
+  sourceUrlMasked?: string | null;
+  eventCount?: number;
+}
+
+export interface CalendarImportPreview {
+  suggestedName: string;
+  detectedProvider: ExternalCalendarProvider;
+  timeZone: string;
+  eventCount: number;
+  recurringCount: number;
+  warnings: string[];
+  sourceUrlMasked: string | null;
+  sampleEvents: Array<{
+    title: string;
+    startsAt: string;
+    endsAt: string;
+    isAllDay: boolean;
+    isRecurring: boolean;
+  }>;
 }
 
 export interface SearchResults {

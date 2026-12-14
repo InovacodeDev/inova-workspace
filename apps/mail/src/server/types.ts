@@ -17,4 +17,5 @@ export interface HonoAppContext {
 
 export interface AppOptions {
   jwks?: Parameters<typeof verifyAccessToken>[0]['jwks'];
+  calendarFetcher?: typeof fetch;
 }

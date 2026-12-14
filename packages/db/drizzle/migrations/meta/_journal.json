@@ -57,6 +57,13 @@
       "when": 1795023119927,
       "tag": "0007_github_integration",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797270483075,
+      "tag": "0008_calendar_imports",
+      "breakpoints": true
     }
   ]
 }

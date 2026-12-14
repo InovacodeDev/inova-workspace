@@ -1,21 +1,30 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowsClockwise,
   Bell,
   CalendarBlank,
   CaretLeft,
   CaretRight,
   Check,
   Clock,
+  CloudArrowDown,
+  Eye,
   LinkSimple,
+  LockSimple,
   MapPin,
   PencilSimple,
   Plus,
+  Repeat,
+  SlidersHorizontal,
   Trash,
   Users,
   VideoCamera,
+  WarningCircle,
 } from '@phosphor-icons/react';
-import { apiFetch } from './api';
+import { ApiError, apiFetch } from './api';
 import { SidebarPortal } from './AppShell';
+import { CalendarImportModal } from './CalendarImportModal';
+import { CalendarManageModal } from './CalendarManageModal';
 import { formatLocalIsoDate, parseLocalIsoDate } from './navigation';
 import {
   Avatar,
@@ -32,6 +41,7 @@ import {
 import type {
   CalendarEventItem,
   CalendarItem,
+  CalendarProvider,
   CalendarViewMode,
   RsvpStatus,
   UserSettingsData,
@@ -84,6 +94,15 @@ const CALENDAR_TONE_OPTIONS: ReadonlyArray<{
   { value: 'success', label: 'Verde feriados', colorDot: '#0D6640' },
   { value: 'warning', label: 'Âmbar datas', colorDot: '#8A4C00' },
 ];
+
+const PROVIDER_BADGE_LABELS: Record<CalendarProvider, string> = {
+  local: 'Local',
+  google: 'Google',
+  apple: 'Apple',
+  samsung: 'Samsung',
+  outlook: 'Outlook',
+  other: 'ICS',
+};
 
 const REMINDER_SELECT_OPTIONS = [
   { value: '0', label: 'Sem lembrete' },
@@ -147,6 +166,10 @@ export function CalendarView({
   const [newCalOpen, setNewCalOpen] = useState(false);
   const [newCalName, setNewCalName] = useState('');
   const [newCalTone, setNewCalTone] = useState<CalendarItem['tone']>('secondary');
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [managingCalendarId, setManagingCalendarId] = useState<string | null>(null);
+  const [syncingCalendarIds, setSyncingCalendarIds] = useState<Record<string, boolean>>({});
+  const [syncingAll, setSyncingAll] = useState(false);
 
   const [form, setForm] = useState<EventFormState>({
     open: false,
@@ -259,14 +282,47 @@ export function CalendarView({
     [calendarMap, eventsList],
   );
 
+  const localCalendars = useMemo(
+    () => calendarsList.filter((cal) => !cal.sourceType || cal.sourceType === 'local'),
+    [calendarsList],
+  );
+
+  const importedCalendars = useMemo(
+    () => calendarsList.filter((cal) => cal.sourceType && cal.sourceType !== 'local'),
+    [calendarsList],
+  );
+
+  const writableCalendars = useMemo(
+    () => calendarsList.filter((cal) => !cal.isReadOnly),
+    [calendarsList],
+  );
+
+  const hasSubscribedCalendars = useMemo(
+    () => calendarsList.some((cal) => cal.sourceType === 'ics_url' && cal.syncEnabled),
+    [calendarsList],
+  );
+
+  const hasHiddenCalendars = useMemo(
+    () => calendarsList.some((cal) => !cal.visible),
+    [calendarsList],
+  );
+
+  const managingCalendar = useMemo(
+    () =>
+      managingCalendarId
+        ? (calendarsList.find((cal) => cal.id === managingCalendarId) ?? null)
+        : null,
+    [calendarsList, managingCalendarId],
+  );
+
   const calendarSelectOptions = useMemo(
     () =>
-      calendarsList.map((cal) => ({
+      writableCalendars.map((cal) => ({
         value: cal.id,
         label: cal.name,
         colorDot: cal.color,
       })),
-    [calendarsList],
+    [writableCalendars],
   );
 
   const openNewEventModal = (dateOverride?: Date, hourOverride?: number) => {
@@ -276,7 +332,7 @@ export function CalendarView({
     const end = new Date(start.getTime() + settings.defaultEventMinutes * 60_000);
     setForm({
       open: true,
-      calendarId: calendarsList[0]?.id ?? '',
+      calendarId: writableCalendars[0]?.id ?? calendarsList[0]?.id ?? '',
       title: '',
       description: '',
       location: '',
@@ -291,12 +347,13 @@ export function CalendarView({
   };
 
   const openEditEventModal = (ev: CalendarEventItem) => {
+    if (ev.isReadOnly) return;
     const start = new Date(ev.startsAt);
     const end = new Date(ev.endsAt);
     setSelectedEvent(null);
     setForm({
       open: true,
-      editingId: ev.id,
+      editingId: ev.baseEventId ?? ev.id,
       calendarId: ev.calendarId,
       title: ev.title,
       description: ev.description,
@@ -317,6 +374,85 @@ export function CalendarView({
       body: JSON.stringify({ visible: !cal.visible }),
     });
     await loadCalendarData();
+  };
+
+  const handleFocusOnlyCalendar = async (targetCal: CalendarItem) => {
+    const updates = calendarsList.filter((cal) => cal.visible !== (cal.id === targetCal.id));
+    await Promise.all(
+      updates.map((cal) =>
+        apiFetch(`/api/v1/calendar/calendars/${cal.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ visible: cal.id === targetCal.id }),
+        }),
+      ),
+    );
+    await loadCalendarData();
+    onShowToast({ text: `Exibindo apenas "${targetCal.name}".` });
+  };
+
+  const handleShowAllCalendars = async () => {
+    const hidden = calendarsList.filter((cal) => !cal.visible);
+    await Promise.all(
+      hidden.map((cal) =>
+        apiFetch(`/api/v1/calendar/calendars/${cal.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ visible: true }),
+        }),
+      ),
+    );
+    await loadCalendarData();
+    onShowToast({ text: 'Todas as agendas estão visíveis.' });
+  };
+
+  const handleSyncCalendar = async (cal: CalendarItem) => {
+    setSyncingCalendarIds((prev) => ({ ...prev, [cal.id]: true }));
+    try {
+      const res = await apiFetch<{
+        notModified: boolean;
+        summary: { created: number; updated: number; removed: number };
+      }>(`/api/v1/calendar/calendars/${cal.id}/sync`, { method: 'POST' });
+      await loadCalendarData();
+      if (res.notModified) {
+        onShowToast({ text: `"${cal.name}" já está atualizada.` });
+      } else {
+        onShowToast({
+          text: `"${cal.name}" sincronizada (+${res.summary.created} novo(s), ${res.summary.updated} atualizado(s)).`,
+        });
+      }
+    } catch (error: unknown) {
+      await loadCalendarData();
+      onShowToast({
+        text:
+          error instanceof ApiError
+            ? `Erro ao sincronizar "${cal.name}": ${error.message}`
+            : `Erro ao sincronizar "${cal.name}".`,
+      });
+    } finally {
+      setSyncingCalendarIds((prev) => ({ ...prev, [cal.id]: false }));
+    }
+  };
+
+  const handleSyncAll = async () => {
+    setSyncingAll(true);
+    try {
+      const res = await apiFetch<{ syncedCount: number; failedCount: number }>(
+        '/api/v1/calendar/sync-all',
+        { method: 'POST' },
+      );
+      await loadCalendarData();
+      onShowToast({
+        text:
+          res.failedCount > 0
+            ? `${res.syncedCount} agenda(s) sincronizada(s), ${res.failedCount} com erro.`
+            : `${res.syncedCount} agenda(s) sincronizada(s).`,
+      });
+    } catch (error: unknown) {
+      onShowToast({
+        text: error instanceof ApiError ? error.message : 'Falha ao sincronizar agendas externas.',
+      });
+    } finally {
+      setSyncingAll(false);
+    }
   };
 
   const handleCreateCalendar = async () => {
@@ -439,14 +575,25 @@ export function CalendarView({
     <div className="flex h-full w-full overflow-hidden">
       <SidebarPortal>
         <div className="flex flex-col gap-5">
-          <Button
-            variant="primary"
-            className="w-full justify-center"
-            onClick={() => openNewEventModal()}
-          >
-            <Plus size={18} weight="bold" />
-            <span>Novo evento</span>
-          </Button>
+          <div className="space-y-2">
+            <Button
+              variant="primary"
+              className="w-full justify-center"
+              onClick={() => openNewEventModal()}
+            >
+              <Plus size={18} weight="bold" />
+              <span>Novo evento</span>
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full justify-center"
+              onClick={() => setImportModalOpen(true)}
+            >
+              <CloudArrowDown size={16} weight="bold" />
+              <span>Importar agenda</span>
+            </Button>
+          </div>
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -514,15 +661,26 @@ export function CalendarView({
           </div>
 
           <div className="border-t border-border-subtle pt-4">
-            <div className="mb-2 flex items-center justify-between">
-              <p className="text-overline text-text-tertiary">Meus calendários</p>
-              <IconButton
-                label="Novo calendário"
-                size="sm"
-                onClick={() => setNewCalOpen((prev) => !prev)}
-              >
-                <Plus size={14} />
-              </IconButton>
+            <div className="mb-2 flex items-center justify-between gap-1">
+              <p className="text-overline text-text-tertiary">Minhas agendas</p>
+              <div className="flex items-center gap-0.5">
+                {hasHiddenCalendars && (
+                  <button
+                    type="button"
+                    onClick={() => void handleShowAllCalendars()}
+                    className="cursor-pointer rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium text-primary-fill hover:bg-primary-subtle"
+                  >
+                    Todas
+                  </button>
+                )}
+                <IconButton
+                  label="Novo calendário"
+                  size="sm"
+                  onClick={() => setNewCalOpen((prev) => !prev)}
+                >
+                  <Plus size={14} />
+                </IconButton>
+              </div>
             </div>
 
             {newCalOpen && (
@@ -549,17 +707,149 @@ export function CalendarView({
             )}
 
             <ul className="space-y-1">
-              {calendarsList.map((cal) => (
-                <li key={cal.id} className="rounded-[10px] px-1.5 hover:bg-bg-hover">
-                  <Checkbox
-                    checked={cal.visible}
-                    onChange={() => void handleToggleCalendar(cal)}
-                    label={cal.name}
-                    accentColor={cal.color}
-                  />
+              {localCalendars.map((cal) => (
+                <li
+                  key={cal.id}
+                  className="group flex items-center justify-between gap-1 rounded-[10px] px-1.5 hover:bg-bg-hover"
+                >
+                  <div className="min-w-0 flex-1">
+                    <Checkbox
+                      checked={cal.visible}
+                      onChange={() => void handleToggleCalendar(cal)}
+                      label={cal.name}
+                      accentColor={cal.color}
+                    />
+                  </div>
+                  <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                    <IconButton
+                      label={`Mostrar somente ${cal.name}`}
+                      size="sm"
+                      className="!h-6 !w-6"
+                      onClick={() => void handleFocusOnlyCalendar(cal)}
+                    >
+                      <Eye size={13} />
+                    </IconButton>
+                    <IconButton
+                      label={`Gerenciar ${cal.name}`}
+                      size="sm"
+                      className="!h-6 !w-6"
+                      onClick={() => setManagingCalendarId(cal.id)}
+                    >
+                      <SlidersHorizontal size={13} />
+                    </IconButton>
+                  </div>
                 </li>
               ))}
             </ul>
+          </div>
+
+          <div className="border-t border-border-subtle pt-4">
+            <div className="mb-2 flex items-center justify-between gap-1">
+              <p className="text-overline text-text-tertiary">Agendas importadas</p>
+              <div className="flex items-center gap-0.5">
+                {hasSubscribedCalendars && (
+                  <IconButton
+                    label="Sincronizar todas as agendas"
+                    size="sm"
+                    disabled={syncingAll}
+                    onClick={() => void handleSyncAll()}
+                  >
+                    <ArrowsClockwise size={14} className={syncingAll ? 'animate-spin' : ''} />
+                  </IconButton>
+                )}
+                <IconButton
+                  label="Importar agenda externa"
+                  size="sm"
+                  onClick={() => setImportModalOpen(true)}
+                >
+                  <Plus size={14} />
+                </IconButton>
+              </div>
+            </div>
+
+            {importedCalendars.length === 0 ? (
+              <button
+                type="button"
+                onClick={() => setImportModalOpen(true)}
+                className="w-full cursor-pointer rounded-[10px] border border-dashed border-border-default px-3 py-2.5 text-left text-[12px] text-text-secondary transition-colors hover:border-primary-fill hover:bg-bg-hover hover:text-text-primary"
+              >
+                Importe agendas da Apple, Google, Samsung ou qualquer provedor (.ics / webcal).
+              </button>
+            ) : (
+              <ul className="space-y-1">
+                {importedCalendars.map((cal) => {
+                  const isSyncing = Boolean(syncingCalendarIds[cal.id]);
+                  const providerLabel = PROVIDER_BADGE_LABELS[cal.provider ?? 'other'];
+                  const hasError = cal.lastSyncStatus === 'error';
+                  return (
+                    <li
+                      key={cal.id}
+                      className="group flex items-center justify-between gap-1 rounded-[10px] px-1.5 py-0.5 hover:bg-bg-hover"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <Checkbox
+                          checked={cal.visible}
+                          onChange={() => void handleToggleCalendar(cal)}
+                          label={cal.name}
+                          accentColor={cal.color}
+                        />
+                        <div className="flex items-center gap-1.5 pl-[28px] text-[10px] text-text-tertiary">
+                          <span className="rounded bg-bg-sunken px-1 py-0.5 font-medium text-text-secondary">
+                            {providerLabel}
+                          </span>
+                          {cal.isReadOnly && (
+                            <span title="Somente leitura (sincronizada)">
+                              <LockSimple size={10} />
+                            </span>
+                          )}
+                          {hasError && (
+                            <span
+                              title={cal.lastSyncError ?? 'Erro na última sincronização'}
+                              className="inline-flex items-center gap-0.5 text-danger-fg"
+                            >
+                              <WarningCircle size={11} weight="fill" />
+                              <span>Erro</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+                        {cal.sourceType === 'ics_url' && (
+                          <IconButton
+                            label={`Sincronizar ${cal.name}`}
+                            size="sm"
+                            className="!h-6 !w-6"
+                            disabled={isSyncing}
+                            onClick={() => void handleSyncCalendar(cal)}
+                          >
+                            <ArrowsClockwise
+                              size={13}
+                              className={isSyncing ? 'animate-spin' : ''}
+                            />
+                          </IconButton>
+                        )}
+                        <IconButton
+                          label={`Mostrar somente ${cal.name}`}
+                          size="sm"
+                          className="!h-6 !w-6"
+                          onClick={() => void handleFocusOnlyCalendar(cal)}
+                        >
+                          <Eye size={13} />
+                        </IconButton>
+                        <IconButton
+                          label={`Gerenciar ${cal.name}`}
+                          size="sm"
+                          className="!h-6 !w-6"
+                          onClick={() => setManagingCalendarId(cal.id)}
+                        >
+                          <SlidersHorizontal size={13} />
+                        </IconButton>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </div>
         </div>
       </SidebarPortal>
@@ -860,23 +1150,62 @@ export function CalendarView({
       >
         {selectedEvent && (
           <div className="space-y-4">
-            <div className="flex items-center justify-end gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() => openEditEventModal(selectedEvent)}
-              >
-                <PencilSimple size={15} />
-                <span>Editar</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="danger"
-                onClick={() => void handleDeleteEvent(selectedEvent.id)}
-              >
-                <Trash size={15} />
-                <span>Excluir</span>
-              </Button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+                <span className="inline-flex items-center gap-1.5 rounded-[6px] bg-bg-sunken px-2 py-1 font-medium text-text-primary">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{
+                      backgroundColor:
+                        calendarMap.get(selectedEvent.calendarId)?.color ?? '#0B5BDB',
+                    }}
+                  />
+                  <span>
+                    {selectedEvent.calendarName ??
+                      calendarMap.get(selectedEvent.calendarId)?.name ??
+                      'Agenda'}
+                  </span>
+                  {selectedEvent.provider && selectedEvent.provider !== 'local' && (
+                    <span className="text-text-tertiary">
+                      · {PROVIDER_BADGE_LABELS[selectedEvent.provider]}
+                    </span>
+                  )}
+                </span>
+                {selectedEvent.isRecurring && (
+                  <span className="inline-flex items-center gap-1 rounded-[6px] bg-bg-sunken px-2 py-1 text-text-secondary">
+                    <Repeat size={13} />
+                    <span>Recorrente</span>
+                  </span>
+                )}
+              </div>
+
+              {selectedEvent.isReadOnly ? (
+                <span className="inline-flex items-center gap-1 text-[12px] text-text-tertiary">
+                  <LockSimple size={13} />
+                  <span>Somente leitura</span>
+                </span>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => openEditEventModal(selectedEvent)}
+                  >
+                    <PencilSimple size={15} />
+                    <span>Editar</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() =>
+                      void handleDeleteEvent(selectedEvent.baseEventId ?? selectedEvent.id)
+                    }
+                  >
+                    <Trash size={15} />
+                    <span>Excluir</span>
+                  </Button>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2.5 text-body-md text-text-secondary">
@@ -971,7 +1300,9 @@ export function CalendarView({
                       key={opt.id}
                       size="sm"
                       variant={active ? 'tonal' : 'secondary'}
-                      onClick={() => void handleRsvp(selectedEvent.id, opt.id)}
+                      onClick={() =>
+                        void handleRsvp(selectedEvent.baseEventId ?? selectedEvent.id, opt.id)
+                      }
                     >
                       {active && <Check size={14} weight="bold" />}
                       <span>{opt.label}</span>
@@ -1093,6 +1424,33 @@ export function CalendarView({
           </div>
         </div>
       </ModalDialog>
+      <CalendarImportModal
+        open={importModalOpen}
+        onClose={() => setImportModalOpen(false)}
+        writableCalendars={writableCalendars}
+        onImported={async ({ calendarName, created, updated }) => {
+          await loadCalendarData();
+          onShowToast({
+            text: `Agenda "${calendarName}" importada (${created} novo(s), ${updated} atualizado(s)).`,
+          });
+        }}
+      />
+
+      <CalendarManageModal
+        calendar={managingCalendar}
+        canDelete={
+          managingCalendar
+            ? managingCalendar.sourceType !== 'local' || localCalendars.length > 1
+            : false
+        }
+        onClose={() => setManagingCalendarId(null)}
+        onUpdated={async (message) => {
+          await loadCalendarData();
+          onShowToast({ text: message });
+        }}
+        onSync={handleSyncCalendar}
+        syncing={managingCalendar ? Boolean(syncingCalendarIds[managingCalendar.id]) : false}
+      />
     </div>
   );
 }

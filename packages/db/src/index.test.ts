@@ -343,13 +343,13 @@ void describe('feature flag helpers', async () => {
     });
   });
 
-  await it('includes consolidated migrations 0000 through 0007 with idempotent app_features seeds', () => {
+  await it('includes consolidated migrations 0000 through 0008 with idempotent app_features seeds', () => {
     const migrationsDir = join(import.meta.dirname, '..', 'drizzle', 'migrations');
     const sqlFiles = readdirSync(migrationsDir)
       .filter((name) => name.endsWith('.sql'))
       .sort();
 
-    assert.equal(sqlFiles.length, 8);
+    assert.equal(sqlFiles.length, 9);
     assert.ok(sqlFiles[0]?.startsWith('0000_'));
     assert.ok(sqlFiles[1]?.startsWith('0001_'));
     assert.ok(sqlFiles[2]?.startsWith('0002_'));
@@ -358,6 +358,7 @@ void describe('feature flag helpers', async () => {
     assert.ok(sqlFiles[5]?.startsWith('0005_'));
     assert.ok(sqlFiles[6]?.startsWith('0006_'));
     assert.ok(sqlFiles[7]?.startsWith('0007_'));
+    assert.ok(sqlFiles[8]?.startsWith('0008_'));
 
     const migration0003 = readFileSync(join(migrationsDir, sqlFiles[3] ?? ''), 'utf8');
     assert.match(migration0003, /CREATE TABLE `audit_logs`/);
@@ -392,6 +393,13 @@ void describe('feature flag helpers', async () => {
     assert.match(migration0007, /CREATE TABLE `github_issue_links`/);
     assert.match(migration0007, /InovaAtlas/);
     assert.match(migration0007, /InovaFlow/);
+
+    const migration0008 = readFileSync(join(migrationsDir, sqlFiles[8] ?? ''), 'utf8');
+    assert.match(migration0008, /ALTER TABLE `calendars` ADD `provider`/);
+    assert.match(migration0008, /ALTER TABLE `calendars` ADD `source_type`/);
+    assert.match(migration0008, /ALTER TABLE `calendars` ADD `source_url`/);
+    assert.match(migration0008, /ALTER TABLE `events` ADD `external_uid`/);
+    assert.match(migration0008, /CREATE INDEX `events_calendar_ext_uid_idx`/);
   });
 });
 

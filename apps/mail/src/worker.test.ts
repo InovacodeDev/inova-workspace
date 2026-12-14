@@ -202,13 +202,16 @@ function createMigratedSqliteD1(): { d1: D1Database; sqlite: DatabaseSync } {
   return { d1, sqlite };
 }
 
-async function createAuthHarness(email = 'admin@inovacode.dev') {
+async function createAuthHarness(
+  email = 'admin@inovacode.dev',
+  options?: { calendarFetcher?: typeof fetch },
+) {
   const { publicKey, privateKey } = await generateKeyPair('RS256');
   const jwk = await exportJWK(publicKey);
   jwk.kid = 'test-key';
   jwk.alg = 'RS256';
   const jwks = createLocalJWKSet({ keys: [jwk] });
-  const testApp = createApp({ jwks });
+  const testApp = createApp({ jwks, calendarFetcher: options?.calendarFetcher });
   const token = await new SignJWT({ email })
     .setProtectedHeader({ alg: 'RS256', kid: 'test-key' })
     .setIssuer('https://novacode.cloudflareaccess.com')
@@ -1209,5 +1212,367 @@ void describe('workspace worker routes', async () => {
     ]) {
       assert.equal(serialized.includes(secret), false);
     }
+  });
+
+  await it('imports, previews, syncs, expands RRULE, enforces SSRF/read-only, and never leaks secret URLs', async () => {
+    const { d1, sqlite } = createMigratedSqliteD1();
+    const secretUrl = 'webcal://p44-caldav.icloud.com/published/2/super-secret-apple-token-xyz123';
+
+    let feedVersion = 1;
+    let forceFailure = false;
+    const mockFetcher: typeof fetch = (_input, init) => {
+      if (forceFailure) {
+        return Promise.resolve(new Response('Upstream unavailable', { status: 503 }));
+      }
+      const headers = new Headers(init?.headers);
+      if (feedVersion === 1 && headers.get('if-none-match') === '"v1"') {
+        return Promise.resolve(new Response(null, { status: 304, headers: { etag: '"v1"' } }));
+      }
+
+      if (feedVersion === 1) {
+        const icsV1 = [
+          'BEGIN:VCALENDAR',
+          'VERSION:2.0',
+          'PRODID:-//Apple Inc.//iCloud Calendar//EN',
+          'X-WR-CALNAME:Pessoal Apple',
+          'X-WR-TIMEZONE:America/Sao_Paulo',
+          'BEGIN:VEVENT',
+          'UID:apple-weekly-1',
+          'DTSTART:20261207T120000Z',
+          'DTEND:20261207T130000Z',
+          'SUMMARY:Treino semanal',
+          'RRULE:FREQ=WEEKLY;BYDAY=MO,WE',
+          'END:VEVENT',
+          'BEGIN:VEVENT',
+          'UID:apple-oneoff-1',
+          'DTSTART:20261215T150000Z',
+          'DTEND:20261215T160000Z',
+          'SUMMARY:Dentista',
+          'END:VEVENT',
+          'END:VCALENDAR',
+        ].join('\r\n');
+        return Promise.resolve(new Response(icsV1, { status: 200, headers: { etag: '"v1"' } }));
+      }
+
+      const icsV2 = [
+        'BEGIN:VCALENDAR',
+        'VERSION:2.0',
+        'PRODID:-//Apple Inc.//iCloud Calendar//EN',
+        'X-WR-CALNAME:Pessoal Apple',
+        'BEGIN:VEVENT',
+        'UID:apple-weekly-1',
+        'DTSTART:20261207T120000Z',
+        'DTEND:20261207T130000Z',
+        'SUMMARY:Treino semanal atualizado',
+        'RRULE:FREQ=WEEKLY;BYDAY=MO,WE',
+        'END:VEVENT',
+        'END:VCALENDAR',
+      ].join('\r\n');
+      return Promise.resolve(new Response(icsV2, { status: 200, headers: { etag: '"v2"' } }));
+    };
+
+    const { testApp, token } = await createAuthHarness('tito@inovacode.dev', {
+      calendarFetcher: mockFetcher,
+    });
+    const env = createMockEnv({ CF_ACCESS_AUD: 'aud-test', DB: d1 });
+
+    const ssrfRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import/preview', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ mode: 'url', url: 'https://127.0.0.1/private.ics' }),
+      }),
+      env,
+    );
+    assert.equal(ssrfRes.status, 400);
+
+    const previewRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import/preview', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ mode: 'url', url: secretUrl }),
+      }),
+      env,
+    );
+    assert.equal(previewRes.status, 200);
+    const previewBody = await previewRes.json<{
+      suggestedName: string;
+      detectedProvider: string;
+      eventCount: number;
+      recurringCount: number;
+      sourceUrlMasked: string;
+    }>();
+    assert.equal(previewBody.suggestedName, 'Pessoal Apple');
+    assert.equal(previewBody.detectedProvider, 'apple');
+    assert.equal(previewBody.eventCount, 2);
+    assert.equal(previewBody.recurringCount, 1);
+    assert.equal(previewBody.sourceUrlMasked, 'https://p44-caldav.icloud.com/•••');
+    assert.equal(JSON.stringify(previewBody).includes('super-secret-apple-token-xyz123'), false);
+
+    const importRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'url',
+          url: secretUrl,
+          name: 'Pessoal (Apple)',
+          tone: 'primary',
+        }),
+      }),
+      env,
+    );
+    assert.equal(importRes.status, 201);
+    const importBody = await importRes.json<{
+      calendar: {
+        id: string;
+        provider: string;
+        sourceType: string;
+        isReadOnly: boolean;
+        sourceUrlMasked: string;
+      };
+      summary: { created: number; updated: number; removed: number };
+    }>();
+    assert.equal(importBody.calendar.provider, 'apple');
+    assert.equal(importBody.calendar.sourceType, 'ics_url');
+    assert.equal(importBody.calendar.isReadOnly, true);
+    assert.equal(importBody.summary.created, 2);
+    assert.equal(JSON.stringify(importBody).includes('super-secret-apple-token-xyz123'), false);
+
+    const duplicateRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ mode: 'url', url: secretUrl }),
+      }),
+      env,
+    );
+    assert.equal(duplicateRes.status, 409);
+
+    const blockedWriteRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/events', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': token,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          calendarId: importBody.calendar.id,
+          title: 'Tentativa em somente leitura',
+          startsAt: '2026-12-15T10:00:00.000Z',
+          endsAt: '2026-12-15T11:00:00.000Z',
+        }),
+      }),
+      env,
+    );
+    assert.equal(blockedWriteRes.status, 403);
+
+    const eventsRes = await testApp.fetch(
+      new Request(
+        'https://mail.inovacode.dev/api/v1/calendar/events?start=2026-12-14T00:00:00.000Z&end=2026-12-20T23:59:59.000Z',
+        { headers: { 'cf-access-jwt-assertion': token } },
+      ),
+      env,
+    );
+    assert.equal(eventsRes.status, 200);
+    const eventsBody = await eventsRes.json<{
+      events: Array<{ title: string; isRecurring: boolean; isReadOnly: boolean }>;
+    }>();
+    assert.equal(eventsBody.events.filter((ev) => ev.title === 'Treino semanal').length, 2);
+    assert.equal(
+      eventsBody.events.some((ev) => ev.title === 'Dentista' && ev.isReadOnly),
+      true,
+    );
+
+    const sync304Res = await testApp.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/calendar/calendars/${importBody.calendar.id}/sync`,
+        { method: 'POST', headers: { 'cf-access-jwt-assertion': token } },
+      ),
+      env,
+    );
+    assert.equal(sync304Res.status, 200);
+    const sync304Body = await sync304Res.json<{ notModified: boolean }>();
+    assert.equal(sync304Body.notModified, true);
+
+    feedVersion = 2;
+    const syncV2Res = await testApp.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/calendar/calendars/${importBody.calendar.id}/sync`,
+        { method: 'POST', headers: { 'cf-access-jwt-assertion': token } },
+      ),
+      env,
+    );
+    assert.equal(syncV2Res.status, 200);
+    const syncV2Body = await syncV2Res.json<{
+      notModified: boolean;
+      summary: { created: number; updated: number; removed: number };
+    }>();
+    assert.equal(syncV2Body.notModified, false);
+    assert.equal(syncV2Body.summary.updated, 1);
+    assert.equal(syncV2Body.summary.removed, 1);
+
+    forceFailure = true;
+    const syncFailRes = await testApp.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/calendar/calendars/${importBody.calendar.id}/sync`,
+        { method: 'POST', headers: { 'cf-access-jwt-assertion': token } },
+      ),
+      env,
+    );
+    assert.equal(syncFailRes.status, 502);
+
+    const calsAfterFailRes = await testApp.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/calendars', {
+        headers: { 'cf-access-jwt-assertion': token },
+      }),
+      env,
+    );
+    const calsAfterFail = await calsAfterFailRes.json<{
+      calendars: Array<{
+        id: string;
+        lastSyncStatus: string;
+        eventCount: number;
+        sourceUrlMasked: string | null;
+      }>;
+    }>();
+    const syncedCal = calsAfterFail.calendars.find((item) => item.id === importBody.calendar.id);
+    assert.ok(syncedCal);
+    assert.equal(syncedCal.lastSyncStatus, 'error');
+    assert.equal(syncedCal.eventCount, 1);
+    assert.equal(JSON.stringify(calsAfterFail).includes('super-secret-apple-token-xyz123'), false);
+
+    const auditRows = sqlite.prepare('SELECT action, metadata_json FROM audit_logs').all();
+    assert.equal(JSON.stringify(auditRows).includes('super-secret-apple-token-xyz123'), false);
+  });
+
+  await it('imports .ics files idempotently across users and enforces last-local-calendar guard', async () => {
+    const { d1 } = createMigratedSqliteD1();
+    const { testApp: appA, token: tokenA } = await createAuthHarness('tito@inovacode.dev');
+    const { testApp: appB, token: tokenB } = await createAuthHarness('ana@inovacode.dev');
+    const env = createMockEnv({ CF_ACCESS_AUD: 'aud-test', DB: d1 });
+
+    const samsungIcs = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//Samsung Electronics//Samsung Calendar//EN',
+      'X-WR-CALNAME:Samsung Pessoal',
+      'BEGIN:VEVENT',
+      'UID:shared-samsung-uid-1',
+      'DTSTART:20261218T140000Z',
+      'DTEND:20261218T150000Z',
+      'SUMMARY:Aniversário família',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    const importARes = await appA.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': tokenA,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'ics',
+          icsContent: samsungIcs,
+          tone: 'success',
+        }),
+      }),
+      env,
+    );
+    assert.equal(importARes.status, 201);
+    const importABody = await importARes.json<{
+      calendar: { id: string; provider: string; isReadOnly: boolean; name: string };
+      summary: { created: number; updated: number };
+    }>();
+    assert.equal(importABody.calendar.provider, 'samsung');
+    assert.equal(importABody.calendar.isReadOnly, false);
+    assert.equal(importABody.calendar.name, 'Samsung Pessoal');
+    assert.equal(importABody.summary.created, 1);
+
+    const reimportARes = await appA.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': tokenA,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'ics',
+          icsContent: samsungIcs,
+          targetCalendarId: importABody.calendar.id,
+        }),
+      }),
+      env,
+    );
+    assert.equal(reimportARes.status, 201);
+    const reimportABody = await reimportARes.json<{
+      summary: { created: number; updated: number };
+    }>();
+    assert.equal(reimportABody.summary.created, 0);
+    assert.equal(reimportABody.summary.updated, 1);
+
+    const importBRes = await appB.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/import', {
+        method: 'POST',
+        headers: {
+          'cf-access-jwt-assertion': tokenB,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          mode: 'ics',
+          icsContent: samsungIcs,
+          name: 'Pessoal Ana',
+        }),
+      }),
+      env,
+    );
+    assert.equal(importBRes.status, 201);
+
+    const calsARes = await appA.fetch(
+      new Request('https://mail.inovacode.dev/api/v1/calendar/calendars', {
+        headers: { 'cf-access-jwt-assertion': tokenA },
+      }),
+      env,
+    );
+    const calsA = await calsARes.json<{
+      calendars: Array<{ id: string; sourceType: string }>;
+    }>();
+    const localCal = calsA.calendars.find((item) => item.sourceType === 'local');
+    assert.ok(localCal);
+
+    const deleteLastLocalRes = await appA.fetch(
+      new Request(`https://mail.inovacode.dev/api/v1/calendar/calendars/${localCal.id}`, {
+        method: 'DELETE',
+        headers: { 'cf-access-jwt-assertion': tokenA },
+      }),
+      env,
+    );
+    assert.equal(deleteLastLocalRes.status, 400);
+
+    const deleteImportedRes = await appA.fetch(
+      new Request(
+        `https://mail.inovacode.dev/api/v1/calendar/calendars/${importABody.calendar.id}`,
+        {
+          method: 'DELETE',
+          headers: { 'cf-access-jwt-assertion': tokenA },
+        },
+      ),
+      env,
+    );
+    assert.equal(deleteImportedRes.status, 200);
   });
 });
